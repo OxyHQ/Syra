@@ -9,6 +9,8 @@
   ],
   "packageManager": "bun@1.4.3",
   "scripts": {
+    "prepare": "node scripts/install-git-hooks.mjs || true",
+    "verify": "bun scripts/pre-push.mjs --all",
     "dev": "bun run --filter '*' dev",
     "dev:frontend": "bun run --filter '@syra/frontend' dev",
     "dev:studio": "bun run --filter '@syra/studio' dev",
