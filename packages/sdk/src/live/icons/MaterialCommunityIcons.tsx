@@ -1,8 +1,6 @@
 import React, { type ComponentProps } from 'react';
-// The SUBPATH, never the `@expo/vector-icons` barrel: the barrel re-exports every
-// icon family, so one glyph through it drags every family's font into a web
-// bundle.
-import BaseMaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+// The live glyph subset (./liveIconSet), or the full family in an app that ships it anyway.
+import BaseMaterialCommunityIcons from './liveIconSet';
 
 export type MaterialCommunityIconsProps = ComponentProps<typeof BaseMaterialCommunityIcons>;
 

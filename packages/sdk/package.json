@@ -1,6 +1,6 @@
 {
   "name": "@syra.fm/sdk",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "Syra SDK — headless, isomorphic catalog client (Node/React-free, public reads + 30s previews) that also ships the Syra live-rooms engine (audio rooms over LiveKit) on React Native and web.",
   "source": "src/index.ts",
   "main": "lib/commonjs/index.js",
@@ -123,12 +123,13 @@
     "clean": "rm -rf lib",
     "typecheck": "tsc --noEmit -p tsconfig.build.json",
     "test": "bun test src",
-    "typecheck:socket-tests": "tsc --noEmit -p tsconfig.socket-tests.json"
+    "typecheck:socket-tests": "tsc --noEmit -p tsconfig.socket-tests.json",
+    "generate:live-icons": "bun scripts/generate-live-icon-font.mjs"
   },
   "react-native-builder-bob": {
     "source": "src",
     "output": "lib",
-    "exclude": "{**/{__tests__,__mocks__}/**,**/*.{test,spec}.{ts,tsx},**/*.mp3}",
+    "exclude": "{**/{__tests__,__mocks__}/**,**/*.{test,spec}.{ts,tsx},**/*.mp3,**/*.ttf.d.ts}",
     "targets": [
       [
         "commonjs",
