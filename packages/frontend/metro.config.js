@@ -19,4 +19,21 @@ config.transformer.minifierConfig.output.quote_style = 0;
 // Keep only the parentheses JavaScript syntax requires around immediate calls.
 config.transformer.minifierConfig.output.wrap_iife = false;
 
+// syra.fm draws MaterialCommunityIcons from the full family itself, so the SDK's live-rooms
+// icons use it too: its one icon-set module (`live/icons/liveIconSet`, the 67-glyph subset an app
+// without the family gets) resolves to `@expo/vector-icons/MaterialCommunityIcons`, and the app
+// ships one glyph map and one font, not two. Same glyphs at the same code points.
+const SDK_LIVE_ICON_SET =
+  /[\\/]sdk[\\/](?:src|lib[\\/](?:module|commonjs))[\\/]live[\\/]icons[\\/]MaterialCommunityIcons\.(?:tsx|js)$/;
+const upstreamResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const resolve = upstreamResolveRequest ?? context.resolveRequest;
+  if (
+    /^\.\/liveIconSet(?:\.js)?$/.test(moduleName) &&
+    SDK_LIVE_ICON_SET.test(context.originModulePath)
+  )
+    return resolve(context, '@expo/vector-icons/MaterialCommunityIcons', platform);
+  return resolve(context, moduleName, platform);
+};
+
 module.exports = config;

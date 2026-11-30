@@ -10,7 +10,10 @@
   JavaScript (Mention's Android bundle) and its 1.31 MB font. Now that is a
   67-entry map and a 10.8 KB font. A glyph name outside the subset does not
   typecheck, and `liveIconSubset.test.ts` fails when a source names one or the
-  font no longer matches its manifest.
+  font no longer matches its manifest. The subset is one module,
+  `live/icons/liveIconSet`: an app that ships the full family anyway can resolve
+  it to `@expo/vector-icons/MaterialCommunityIcons` and carry one map (syra.fm
+  does, in its `metro.config.js`).
 
 ## 0.27.0
 

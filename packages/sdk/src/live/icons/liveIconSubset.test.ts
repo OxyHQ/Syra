@@ -39,7 +39,7 @@ describe('live icon subset', () => {
     expect(sha256(font)).toBe(manifest.sha256);
     expect(sha256(join(import.meta.dir, 'liveGlyphMap.ts'))).toBe(manifest.glyphMapSha256);
     expect(manifest.fontFamily).toBe('SyraLiveMaterialCommunityIcons');
-    expect(readFileSync(join(import.meta.dir, 'MaterialCommunityIcons.tsx'), 'utf8')).toContain(
+    expect(readFileSync(join(import.meta.dir, 'liveIconSet.ts'), 'utf8')).toContain(
       `'${manifest.fontFamily}'`,
     );
   });

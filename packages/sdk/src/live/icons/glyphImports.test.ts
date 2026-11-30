@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 // which hides it from screen readers. An icon imported straight from
 // `@expo/vector-icons` would be announced as its private-use code point again.
 const SRC = join(import.meta.dir, '..', '..');
-const WRAPPER = 'live/icons/MaterialCommunityIcons.tsx';
+const WRAPPERS = ['live/icons/MaterialCommunityIcons.tsx', 'live/icons/liveIconSet.ts'];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -20,7 +20,7 @@ function sourceFiles(dir: string): string[] {
 describe('icon glyph imports', () => {
   test('only the accessibility wrapper imports @expo/vector-icons', () => {
     const offenders = sourceFiles(SRC)
-      .filter((file) => relative(SRC, file) !== WRAPPER)
+      .filter((file) => !WRAPPERS.includes(relative(SRC, file)))
       .filter((file) => /from\s+['"]@expo\/vector-icons/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC, file));
     expect(offenders).toEqual([]);
