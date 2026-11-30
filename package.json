@@ -44,7 +44,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
-    "@oxy.so/doctor": "1.10.0",
+    "@oxy.so/doctor": "1.10.1",
     "@types/node": "^20.0.0",
     "typescript": "~5.9.2"
   },
