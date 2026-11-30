@@ -38,8 +38,8 @@ mock.module('react-native', () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   AccessibilityInfo: { announceForAccessibility: (m: string) => announce(m) },
 }));
-mock.module('@expo/vector-icons/MaterialCommunityIcons', () => ({
-  default: (props: { name: string }) => React.createElement('glyph', props),
+mock.module('@expo/vector-icons/createIconSet', () => ({
+  default: () => (props: { name: string }) => React.createElement('glyph', props),
 }));
 
 const announce = mock((_message: string) => {});

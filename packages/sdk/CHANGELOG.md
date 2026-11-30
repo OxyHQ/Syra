@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.1
+
+- The live-rooms UI draws its MaterialCommunityIcons from a subset of its own
+  (`SyraLiveMaterialCommunityIcons`, `scripts/generate-live-icon-font.mjs`): the
+  67 glyphs it uses, with the same outlines at the same code points, so every
+  icon draws the same pixels. `@expo/vector-icons/MaterialCommunityIcons` put the
+  whole family in every app that mounts live rooms: its 182 KB glyph map in the
+  JavaScript (Mention's Android bundle) and its 1.31 MB font. Now that is a
+  67-entry map and a 10.8 KB font. A glyph name outside the subset does not
+  typecheck, and `liveIconSubset.test.ts` fails when a source names one or the
+  font no longer matches its manifest.
+
 ## 0.27.0
 
 Breaking (the 0.x breaking bump): the live-rooms UI no longer uses NativeWind,

@@ -2,7 +2,22 @@ import React, { type ComponentProps } from 'react';
 // The SUBPATH, never the `@expo/vector-icons` barrel: the barrel re-exports every
 // icon family, so one glyph through it drags every family's font into a web
 // bundle.
-import BaseMaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import createIconSet from '@expo/vector-icons/createIconSet';
+import font from './SyraLiveMaterialCommunityIcons.ttf';
+import { liveGlyphMap } from './liveGlyphMap';
+
+/**
+ * MaterialCommunityIcons cut to the glyphs the live-rooms UI draws
+ * (`scripts/generate-live-icon-font.mjs`): the same outlines at the same code
+ * points, in a 11 KB font and a 67-entry map instead of the full family's
+ * 1.3 MB font and 182 KB map, which `@expo/vector-icons/MaterialCommunityIcons`
+ * puts in every app. A name outside the subset does not typecheck.
+ */
+const BaseMaterialCommunityIcons = createIconSet(
+  liveGlyphMap,
+  'SyraLiveMaterialCommunityIcons',
+  font,
+);
 
 export type MaterialCommunityIconsProps = ComponentProps<typeof BaseMaterialCommunityIcons>;
 
