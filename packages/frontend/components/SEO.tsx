@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Platform } from 'react-native';
 import { usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -36,6 +36,7 @@ export interface SEOProps {
 
 /** Canonical production origin, used when there is no `window` to read (native, prerender). */
 const SITE_ORIGIN = 'https://syra.fm';
+const HOME_SHARE_IMAGE = `${SITE_ORIGIN}/social-image.jpg`;
 
 const defaultSEO = {
   siteName: 'Syra',
@@ -81,11 +82,7 @@ export const SEO: React.FC<SEOProps> = ({
       siteName: finalSiteName,
     });
 
-  // There is no Syra share image in the repo yet, so pages without an explicit
-  // `image` ship no image tags at all — an absent card degrades gracefully, while
-  // a broken or foreign URL renders as a broken card. Add a 1200x630 asset and
-  // default it here to turn large summary cards back on everywhere.
-  const pageImage = image;
+  const pageImage = image || (pathname === '/' ? HOME_SHARE_IMAGE : undefined);
 
   // Only render on web
   if (Platform.OS !== 'web' || !Head) {
