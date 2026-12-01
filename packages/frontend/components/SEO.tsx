@@ -36,7 +36,7 @@ export interface SEOProps {
 
 /** Canonical production origin, used when there is no `window` to read (native, prerender). */
 const SITE_ORIGIN = 'https://syra.fm';
-const HOME_SHARE_IMAGE = `${SITE_ORIGIN}/social-image.jpg`;
+const HOME_SHARE_IMAGE = 'https://oxy.so/images/social/syra.jpg?v=17841cb075';
 
 const defaultSEO = {
   siteName: 'Syra',
