@@ -397,13 +397,14 @@ describe('runtime secrets come from SSM, and no workflow writes one', () => {
     // The Oxy service credential; OXY_FILES_RECONCILE — the nightly reference
     // reconciliation always applies, with no mode to set; and the two settings
     // of Alia's shows lane (the ingest-ticket key and the cover applications),
-    // which Syra's own generation replaced.
+    // which Syra's own generation replaced; and JWT_SECRET, which no code reads.
     expect(removals).toEqual([
       'OXY_SERVICE_API_KEY',
       'OXY_SERVICE_API_SECRET',
       'OXY_FILES_RECONCILE',
       'INGEST_TOKEN_SECRET',
       'SYRA_COVER_APPLICATION_IDS',
+      'JWT_SECRET',
     ]);
 
     const overrides = JSON.parse(deployStep?.env?.TASK_SECRET_OVERRIDES_JSON ?? '{}') as Record<
@@ -420,6 +421,7 @@ describe('runtime secrets come from SSM, and no workflow writes one', () => {
    * secrets do, so a retired variable leaves only by being named. AWS_S3_BUCKET
    * named the S3 bucket Syra's media was migrated from; R2 is the only store
    * (`config/s3.config.ts`) and the bucket is being deleted.
+   * AUDIUS_CATALOG_ENABLED has no reader.
    */
   it('removes the retired environment from every revision it registers', () => {
     const deployStep = workflow.jobs.deploy.steps.find((step) =>
@@ -427,7 +429,7 @@ describe('runtime secrets come from SSM, and no workflow writes one', () => {
     );
     expect(deployStep, 'the deploy step is gone').toBeDefined();
     const removals = (deployStep?.env?.TASK_ENV_REMOVALS ?? '').split(/\s+/).filter(Boolean);
-    expect(removals).toEqual(['AWS_S3_BUCKET']);
+    expect(removals).toEqual(['AWS_S3_BUCKET', 'AUDIUS_CATALOG_ENABLED']);
   });
 });
 
