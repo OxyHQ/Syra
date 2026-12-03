@@ -346,13 +346,14 @@ jobs:
           # could be a show's cover. Both existed only for Alia's shows, which
           # Syra now generates itself (docs/podcast-generation.md); no code
           # reads either name.
-          TASK_SECRET_REMOVALS: OXY_SERVICE_API_KEY OXY_SERVICE_API_SECRET OXY_FILES_RECONCILE INGEST_TOKEN_SECRET SYRA_COVER_APPLICATION_IDS
+          TASK_SECRET_REMOVALS: OXY_SERVICE_API_KEY OXY_SERVICE_API_SECRET OXY_FILES_RECONCILE INGEST_TOKEN_SECRET SYRA_COVER_APPLICATION_IDS JWT_SECRET
 
           # Plain environment variables this release takes off the revision —
           # they carry forward from the RUNNING definition exactly like secrets,
           # so only this list removes one. AWS_S3_BUCKET named the S3 bucket R2
           # was migrated from; R2 is the only store now and nothing reads it.
-          TASK_ENV_REMOVALS: AWS_S3_BUCKET
+          # AUDIUS_CATALOG_ENABLED (here) and JWT_SECRET (above) have no reader.
+          TASK_ENV_REMOVALS: AWS_S3_BUCKET AUDIUS_CATALOG_ENABLED
 
           # PRE_DEPLOY_TASK_COMMAND_JSON / POST_DEPLOY_TASK_COMMAND_JSON are NOT
           # set here: whichever selector step above ran put them in $GITHUB_ENV,
