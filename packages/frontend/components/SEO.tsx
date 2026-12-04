@@ -2,6 +2,7 @@ import type React from 'react';
 import { Platform } from 'react-native';
 import { usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { canonicalUrl } from '@/seo/site';
 
 type HeadComponent = React.ComponentType<{ children?: React.ReactNode }>;
 
@@ -25,7 +26,8 @@ export interface SEOProps {
   title?: string;
   description?: string;
   image?: string;
-  url?: string;
+  /** The not-found screen: the URL is no page, so it gets no canonical. */
+  notFound?: boolean;
   type?: 'website' | 'article' | 'profile';
   siteName?: string;
   twitterHandle?: string;
@@ -34,8 +36,6 @@ export interface SEOProps {
   modifiedTime?: string;
 }
 
-/** Canonical production origin, used when there is no `window` to read (native, prerender). */
-const SITE_ORIGIN = 'https://syra.fm';
 const HOME_SHARE_IMAGE = 'https://oxy.so/images/social/syra.jpg?v=17841cb075';
 
 const defaultSEO = {
@@ -47,7 +47,7 @@ export const SEO: React.FC<SEOProps> = ({
   title,
   description,
   image,
-  url,
+  notFound = false,
   type = 'website',
   siteName,
   // No default handle: Syra has no verified X/Twitter account, and the tags below
@@ -60,12 +60,7 @@ export const SEO: React.FC<SEOProps> = ({
   const pathname = usePathname();
   const { t } = useTranslation();
 
-  // Generate full URL
-  const fullUrl =
-    url ||
-    (Platform.OS === 'web' && typeof window !== 'undefined'
-      ? `${window.location.origin}${pathname}`
-      : `${SITE_ORIGIN}${pathname}`);
+  const fullUrl = notFound ? undefined : canonicalUrl(pathname);
 
   // Use provided siteName or translated default
   const finalSiteName = siteName || t('seo.siteName', { defaultValue: defaultSEO.siteName });
@@ -98,7 +93,7 @@ export const SEO: React.FC<SEOProps> = ({
 
       {/* Open Graph / Facebook */}
       <meta property="og:type" content={type} />
-      <meta property="og:url" content={fullUrl} />
+      {fullUrl && <meta property="og:url" content={fullUrl} />}
       <meta property="og:title" content={pageTitle} />
       <meta property="og:description" content={pageDescription} />
       {pageImage && <meta property="og:image" content={pageImage} />}
@@ -107,7 +102,7 @@ export const SEO: React.FC<SEOProps> = ({
       {/* Twitter Card — a large-image card without an image renders as a broken
           box, so fall back to the text-only card when there is no image. */}
       <meta name="twitter:card" content={pageImage ? 'summary_large_image' : 'summary'} />
-      <meta name="twitter:url" content={fullUrl} />
+      {fullUrl && <meta name="twitter:url" content={fullUrl} />}
       <meta name="twitter:title" content={pageTitle} />
       <meta name="twitter:description" content={pageDescription} />
       {pageImage && <meta name="twitter:image" content={pageImage} />}
@@ -123,9 +118,7 @@ export const SEO: React.FC<SEOProps> = ({
         </>
       )}
 
-      {/* Additional meta tags */}
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <link rel="canonical" href={fullUrl} />
+      {fullUrl && <link rel="canonical" href={fullUrl} />}
     </Head>
   );
 };

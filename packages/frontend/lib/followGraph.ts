@@ -17,6 +17,7 @@
  */
 
 import { oxyServices } from '@/lib/oxyServices';
+import { SITE_ORIGIN } from '@/seo/site';
 
 /** Claimed first-come and ours permanently; every Syra kind lives inside it. */
 const FOLLOW_NAMESPACE = 'syra';
@@ -25,27 +26,20 @@ const FOLLOW_NAMESPACE = 'syra';
 export const ARTIST_FOLLOW_KIND = 'syra.artist';
 
 /**
- * The origin an artist is NAMED by — a production literal on purpose, never
- * derived from `API_URL` or `window.location`.
- *
- * A target's URI is its identity, so an environment-dependent origin would make
- * a development build name the same artist `http://localhost:8120/p/<id>`,
- * register a second target row for them, and hand every developer a second
- * follow that production can never see. Distinct from `SEO.tsx`'s `SITE_ORIGIN`,
- * which is a *fallback* for when there is no `window` to read and is expected to
- * differ per deployment.
- */
-const CANONICAL_ORIGIN = 'https://syra.fm';
-
-/**
  * The canonical URI of an artist: their public profile URL.
+ *
+ * A target's URI is its identity, so it is built on the production origin on
+ * purpose, never on `API_URL` or `window.location`: a development build would
+ * otherwise name the same artist `http://localhost:8120/p/<id>`, register a
+ * second target row for them, and hand every developer a second follow that
+ * production can never see.
  *
  * Always built from the ARTIST id, never from the id in the visited route.
  * `/p/:id` also resolves podcast people, and such a page follows its
  * `linkedArtistId` — keying on the visited id would give one artist two URIs.
  */
 export function artistFollowUri(artistId: string): string {
-  return `${CANONICAL_ORIGIN}/p/${artistId}`;
+  return `${SITE_ORIGIN}/p/${artistId}`;
 }
 
 /**

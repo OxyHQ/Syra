@@ -272,7 +272,7 @@ const HomeScreen: React.FC = () => {
 
   return (
     <>
-      <SEO title={t('home.seo.title')} description={t('home.seo.description')} />
+      <SEO title={t('home.seo.title')} />
       {/* Hovering any card themes the WHOLE app from that card's artwork; leaving
           restores the default. Theming is owned by Bloom's ambient store (fed via
           `useAmbientTheme`) and applied by the root `BloomThemeProvider` — no
