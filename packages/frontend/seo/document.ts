@@ -2,7 +2,7 @@
  * Turns the exported SPA shell (`public/index.html`) into the HTML of one URL.
  * The shell holds two markers, filled here for every page the site serves.
  */
-import { HOME_INTRO, PAGES, sitemapPaths, type PageMeta } from './pages';
+import { PAGES, sitemapPages, type Landing, type PageMeta, type PageSection } from './pages';
 import { canonicalUrl, SITE_ORIGIN } from './site';
 
 export const HEAD_MARKER = '<!--syra:head-->';
@@ -55,6 +55,8 @@ function headTags(page: PageMeta, pathname: string | null): string {
     managedMeta('property', 'og:description', page.description),
     url && managedMeta('property', 'og:url', url),
     managedMeta('name', 'twitter:card', 'summary_large_image'),
+    managedMeta('name', 'twitter:title', page.title),
+    managedMeta('name', 'twitter:description', page.description),
     url && `<link rel="canonical" href="${escapeHtml(url)}" data-rh="true" />`,
     // Not react-helmet's: it must survive the app mounting.
     !page.indexable && '<meta name="robots" content="noindex" />',
@@ -64,28 +66,57 @@ function headTags(page: PageMeta, pathname: string | null): string {
     .join('\n    ');
 }
 
+/** The other sitemap pages and the two sites the copy names. */
+const links = (pathname: string) =>
+  [
+    ...sitemapPages()
+      .filter(([path]) => path !== pathname)
+      .map(([path]) => [path, PAGES[path]?.title ?? SITE_NAME]),
+    ['https://studio.syra.fm/', 'Syra Studio'],
+    ['https://www.npmjs.com/package/@syra.fm/sdk', '@syra.fm/sdk'],
+  ]
+    .map(
+      ([href = '', label = '']) =>
+        `<a href="${escapeHtml(href)}" style="color:inherit">${escapeHtml(label)}</a>`,
+    )
+    .join(' ');
+
+const section = ({ heading, paragraphs }: PageSection) =>
+  [
+    heading && `<h2 style="margin:24px 0 0;font-size:20px">${escapeHtml(heading)}</h2>`,
+    ...paragraphs.map((text) => `<p style="margin:12px 0 0;opacity:.8">${escapeHtml(text)}</p>`),
+  ]
+    .filter(Boolean)
+    .join('');
+
 /**
- * The home page's text, inside `#root` until React's first render replaces it.
+ * A sitemap page's text, inside `#root` until React's first render replaces it.
  * The script drops it where the service worker serves this document offline
  * for another path.
  */
-const homeIntro = () =>
-  `<div id="syra-intro" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif">` +
-  `<h1 style="margin:0;max-width:20ch;font-size:32px;line-height:1.2">${escapeHtml(HOME_INTRO.heading)}</h1>` +
-  `<p style="margin:0;font-size:16px;opacity:.8">${escapeHtml(HOME_INTRO.text)}</p>` +
-  `</div><script>location.pathname==="/"||document.getElementById("syra-intro").remove()</script>`;
+const intro = (landing: Landing, pathname: string) =>
+  `<div id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
+  `<main style="margin:auto;max-width:640px">` +
+  `<h1 style="margin:0;font-size:32px;line-height:1.2">${escapeHtml(landing.heading)}</h1>` +
+  landing.sections.map(section).join('') +
+  `<nav style="display:flex;flex-wrap:wrap;gap:16px;margin-top:24px">${links(pathname)}</nav>` +
+  `</main></div><script>(location.pathname.replace(/(?!^)\\/+$/,"")||"/")===${JSON.stringify(pathname)}||document.getElementById("syra-intro").remove()</script>`;
 
 export function renderDocument(shell: string, page: PageMeta, pathname: string | null): string {
+  const path = pathname === null ? null : new URL(canonicalUrl(pathname)).pathname;
   // Replacer functions: a `$` in the text must stay a `$`.
   return shell
     .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(page.title)}</title>`)
     .replace(HEAD_MARKER, () => headTags(page, pathname))
-    .replace(ROOT_MARKER, () => (pathname === '/' ? homeIntro() : ''));
+    .replace(ROOT_MARKER, () => (page.landing && path ? intro(page.landing, path) : ''));
 }
 
 export function renderSitemap(): string {
-  const urls = sitemapPaths()
-    .map((path) => `  <url><loc>${escapeHtml(canonicalUrl(path))}</loc></url>`)
+  const urls = sitemapPages()
+    .map(
+      ([path, { updated }]) =>
+        `  <url><loc>${escapeHtml(canonicalUrl(path))}</loc><lastmod>${updated}</lastmod></url>`,
+    )
     .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }

@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
-import { HOME_INTRO, PAGES, sitemapPaths } from '../seo/pages';
+import { PAGES, sitemapPages } from '../seo/pages';
 import { canonicalUrl } from '../seo/site';
 import { createWorker, type WorkerEnv } from '../seo/worker';
 
@@ -152,26 +152,80 @@ describe('served head', () => {
     expect(types).toEqual(['Organization', 'WebSite']);
   });
 
-  it('puts the home text inside #root on the home page only', async () => {
-    const home = (await get('/')).body;
-    expect(home).toMatch(/<div id="root"><div id="syra-intro"[^>]*><h1[^>]*>/);
-    expect(home).toContain(HOME_INTRO.heading);
-    expect(home).toContain(HOME_INTRO.text);
-    expect((await get('/browse')).body).not.toContain('<h1');
+  it('gives X the same title and description as the page', async () => {
+    const { body } = await get('/live');
+    expect(body).toContain('<meta name="twitter:title" content="Live - Syra" data-rh="true" />');
+    expect(body.match(/<meta name="twitter:description"/g)).toHaveLength(1);
+  });
+});
+
+/** The words a crawler reads inside `#root`. */
+const introText = (html: string) =>
+  (html.match(/<div id="root">(.*?)<script>/s)?.[1] ?? '').replace(/<[^>]*>/g, ' ').trim();
+
+describe('served text', () => {
+  it.each(sitemapPages())('puts the %s heading and copy inside #root', async (path, landing) => {
+    const { body } = await get(path);
+    expect(body.match(/<h1/g)).toHaveLength(1);
+    const text = introText(body);
+    expect(text).toContain(landing.heading);
+    expect(text.split(/\s+/).length).toBeGreaterThan(20);
+    expect(body).toContain(`===${JSON.stringify(path)}||`);
+    expect(body).not.toContain('content="noindex"');
+  });
+
+  it('serves at least 150 words on the home page', async () => {
+    expect(introText((await get('/')).body).split(/\s+/).length).toBeGreaterThanOrEqual(150);
+  });
+
+  it('leaves #root empty everywhere else', async () => {
+    for (const path of ['/search', '/library', '/track/abc']) {
+      expect((await get(path)).body).toContain('<div id="root"></div>');
+    }
   });
 });
 
 describe('crawler files', () => {
   const sitemap = renderSitemap();
+  const sitemapUrls = sitemapPages().map(([path]) => canonicalUrl(path));
   const matches = (url: string) =>
     routes.some((route) => new RegExp(route.regex).test(new URL(url).pathname));
 
   it('lists only real, indexable, parameterless pages in the sitemap', () => {
     const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1] ?? '');
-    expect(urls).toEqual(sitemapPaths().map(canonicalUrl));
+    expect(urls).toEqual(sitemapUrls);
     expect(urls).toContain('https://syra.fm/');
     expect(urls.every(matches)).toBe(true);
-    expect(urls.join()).not.toMatch(/library|settings|\[/);
+    expect(urls.join()).not.toMatch(/library|settings|search|\[/);
+  });
+
+  it('dates every sitemap entry', () => {
+    const dates = [...sitemap.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)];
+    expect(dates).toHaveLength(sitemapUrls.length);
+  });
+
+  it('gives every indexable, parameterless page its own text', () => {
+    const bare = Object.entries(PAGES).filter(
+      ([pattern, page]) => page.indexable && !pattern.includes('[') && !page.landing,
+    );
+    expect(bare).toEqual([]);
+  });
+
+  it('turns training crawlers away and nobody else', () => {
+    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    const groups = robots.split(/\n\s*\n/);
+    const blocked = groups
+      .filter((group) => /^Disallow: \/$/m.test(group))
+      .flatMap((group) => [...group.matchAll(/^User-agent: (.+)$/gm)].map((match) => match[1]));
+    expect(blocked).toEqual([
+      'GPTBot',
+      'ClaudeBot',
+      'CCBot',
+      'Google-Extended',
+      'Applebot-Extended',
+      'Bytespider',
+      'meta-externalagent',
+    ]);
   });
 
   it('points robots.txt at the sitemap', () => {
@@ -187,7 +241,6 @@ describe('crawler files', () => {
       (match) => match[1] ?? '',
     );
     expect(own.length).toBeGreaterThan(0);
-    const indexable = sitemapPaths().map(canonicalUrl);
-    expect(own.filter((url) => !indexable.includes(url))).toEqual([]);
+    expect(own.filter((url) => !sitemapUrls.includes(url))).toEqual([]);
   });
 });
