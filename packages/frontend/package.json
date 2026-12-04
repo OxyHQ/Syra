@@ -12,9 +12,9 @@
     "android": "RCT_METRO_PORT=8120 expo run:android",
     "ios": "RCT_METRO_PORT=8120 expo run:ios",
     "web": "RCT_METRO_PORT=8120 expo start --web",
-    "build": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json",
-    "build-web": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json",
-    "build-web:prod": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json",
+    "build": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json && bun ./scripts/write-web-seo.mjs dist",
+    "build-web": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json && bun ./scripts/write-web-seo.mjs dist",
+    "build-web:prod": "expo export --platform web --source-maps --output-dir dist && oxy-web-pwa dist && bun ./scripts/remove-css-preloads.mjs && bun ../../scripts/write-web-bundle-inventory.mjs dist .expo/web-bundle-inventory.json && bun ./scripts/write-web-seo.mjs dist",
     "test": "jest --watchAll=false",
     "typecheck": "tsc --noEmit",
     "compact-i18n": "bun ./scripts/generate-compact-locales.mjs",
@@ -128,6 +128,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@expo/router-server": "~58.0.17",
     "@oxy.so/ship": "2.0.1",
     "@babel/core": "7.29.7",
     "@babel/plugin-transform-react-jsx": "7.29.7",

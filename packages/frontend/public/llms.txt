@@ -1,0 +1,21 @@
+# Syra
+
+> Syra is a music and podcast platform for iOS, Android and the web. Artists upload their own work, listeners stream it, and live audio rooms run on top of the same catalogue.
+
+## Listen
+
+- [Home](https://syra.fm/): Stream music, podcasts and live audio rooms on Syra.
+- [Browse](https://syra.fm/browse): Browse music by genre
+- [Search](https://syra.fm/search): Search for music
+- [Podcasts](https://syra.fm/podcasts): Discover and listen to podcasts on Syra
+- [Live](https://syra.fm/live): Join live audio rooms on Syra or start your own.
+
+## Creators and developers
+
+- [Syra Studio](https://studio.syra.fm/): The creator portal: register and upload music, run insights, manage podcast shows and episodes, go live
+- [@syra.fm/sdk](https://www.npmjs.com/package/@syra.fm/sdk): The public SDK: a headless catalogue client plus the live rooms engine
+- [Source code](https://github.com/OxyHQ/Syra): Syra's repository
+
+## Rights
+
+- [Report a copyright violation](https://syra.fm/copyright/report): Report a track on Syra that violates copyright

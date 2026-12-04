@@ -25,6 +25,8 @@ const files = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? files(resolve(directory, entry.name)) : [resolve(directory, entry.name)],
   );
+// Pages runs `_worker.js` itself and never serves it: no browser downloads it.
+const served = files(DIST).filter((file) => relative(DIST, file) !== '_worker.js');
 const metrics = {
   totalBytes: 0,
   initialJavaScriptBytes: 0,
@@ -37,7 +39,7 @@ const metrics = {
   fontBytes: 0,
 };
 const seen = new Set();
-for (const file of files(DIST)) {
+for (const file of served) {
   const size = statSync(file).size;
   metrics.totalBytes += size;
   if (file.endsWith('.js')) {

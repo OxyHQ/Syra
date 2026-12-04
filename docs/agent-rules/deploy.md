@@ -9,3 +9,4 @@ Moved from the root `AGENTS.md` on 2026-11-11 without rule changes.
 
 Domains: 
 Production: web `https://syra.fm`, API/WebSocket `https://api.syra.fm` / `wss://api.syra.fm`. Do not restore retired Syra oxy.so hosts in runtime config, CORS, EAS env, universal links, or deployment scripts.
+- **Web (syra.fm)**: Pages runs the export's `_worker.js` (`packages/frontend/seo/worker.ts`, written last by `scripts/write-web-seo.mjs`), so the root `functions/` applies to the studio only. Routes come from Expo Router's manifest over `app/`: an unknown path or missing file is a 404, and a new route needs its entry in `seo/pages.ts` (`__tests__/webSeo.test.ts`). There is no `_redirects` catch-all.

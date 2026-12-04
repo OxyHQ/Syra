@@ -170,6 +170,7 @@
         "@babel/plugin-transform-modules-commonjs": "^7.27.1",
         "@babel/plugin-transform-react-jsx": "7.29.7",
         "@babel/plugin-transform-typescript": "7.29.9",
+        "@expo/router-server": "~58.0.17",
         "@oxy.so/ship": "2.0.1",
         "@react-native/jest-preset": "0.88.0",
         "@types/jest": "30.0.0",

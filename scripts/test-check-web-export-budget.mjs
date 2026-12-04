@@ -98,6 +98,11 @@ assert.equal(
   'a worker file is never a translation',
 );
 rmSync(join(dist, 'oxy-sw-register.js'));
+fixture();
+setBudget();
+writeFileSync(join(dist, '_worker.js'), 'export default { fetch() {} };'.repeat(20));
+assert.equal(run().status, 0, 'the Pages worker runs on the server and is not charged');
+rmSync(join(dist, '_worker.js'));
 fixture({ extra: { 'unmapped.js': 'globalThis.hidden = 1;' }, inventoryFails: true });
 rmSync(join(dist, 'unmapped.js'));
 console.log(
