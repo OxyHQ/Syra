@@ -60,8 +60,6 @@ export const SEO: React.FC<SEOProps> = ({
   const pathname = usePathname();
   const { t } = useTranslation();
 
-  const fullUrl = notFound ? undefined : canonicalUrl(pathname);
-
   // Use provided siteName or translated default
   const finalSiteName = siteName || t('seo.siteName', { defaultValue: defaultSEO.siteName });
 
@@ -83,6 +81,8 @@ export const SEO: React.FC<SEOProps> = ({
   if (Platform.OS !== 'web' || !Head) {
     return null;
   }
+
+  const fullUrl = notFound ? undefined : canonicalUrl(pathname);
 
   return (
     <Head>
