@@ -1,4 +1,15 @@
 User-agent: *
 Allow: /
 
+# Crawlers that collect training data. Search engines and the fetches a person
+# asks an assistant for stay allowed above.
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bytespider
+User-agent: meta-externalagent
+Disallow: /
+
 Sitemap: https://syra.fm/sitemap.xml

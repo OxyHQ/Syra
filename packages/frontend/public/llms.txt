@@ -6,7 +6,6 @@
 
 - [Home](https://syra.fm/): Stream music, podcasts and live audio rooms on Syra.
 - [Browse](https://syra.fm/browse): Browse music by genre
-- [Search](https://syra.fm/search): Search for music
 - [Podcasts](https://syra.fm/podcasts): Discover and listen to podcasts on Syra
 - [Live](https://syra.fm/live): Join live audio rooms on Syra or start your own.
 
