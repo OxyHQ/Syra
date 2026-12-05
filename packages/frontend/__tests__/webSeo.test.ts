@@ -157,11 +157,28 @@ describe('served head', () => {
     expect(body).toContain('<meta name="twitter:title" content="Live - Syra" data-rh="true" />');
     expect(body.match(/<meta name="twitter:description"/g)).toHaveLength(1);
   });
+
+  it('hides the prerender in JS browsers but keeps it for crawlers', async () => {
+    const { body } = await get('/');
+    expect(body).toContain('<style id="seo-prerender-hide">');
+    expect(body).toContain('#syra-intro{display:none!important}');
+    expect(body).toContain(
+      '<noscript><style>#syra-intro{display:flex!important}</style></noscript>',
+    );
+    // Style must appear before <body (in <head>).
+    const headIdx = body.indexOf('<head>');
+    const styleIdx = body.indexOf('<style id="seo-prerender-hide">');
+    const bodyIdx = body.indexOf('<body');
+    expect(styleIdx).toBeGreaterThan(headIdx);
+    expect(styleIdx).toBeLessThan(bodyIdx);
+  });
 });
 
 /** The words a crawler reads inside `#root`. */
 const introText = (html: string) =>
-  (html.match(/<div id="root">(.*?)<script>/s)?.[1] ?? '').replace(/<[^>]*>/g, ' ').trim();
+  (html.match(/<div id="root"><div[^>]*>([\s\S]*)<\/div><\/div>/)?.[1] ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .trim();
 
 describe('served text', () => {
   it.each(sitemapPages())('puts the %s heading and copy inside #root', async (path, landing) => {
@@ -170,7 +187,7 @@ describe('served text', () => {
     const text = introText(body);
     expect(text).toContain(landing.heading);
     expect(text.split(/\s+/).length).toBeGreaterThan(20);
-    expect(body).toContain(`===${JSON.stringify(path)}||`);
+    expect(body).toContain('data-seo-prerender');
     expect(body).not.toContain('content="noindex"');
   });
 

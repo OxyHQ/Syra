@@ -45,10 +45,16 @@ function structuredData(): string {
   return `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, '\\u003c')}</script>`;
 }
 
+/** Hides the prerendered text in JS-enabled browsers while keeping it visible for crawlers and noscript. */
+const prerenderHideStyle =
+  '<style id="seo-prerender-hide">#syra-intro{display:none!important}</style>' +
+  '<noscript><style>#syra-intro{display:flex!important}</style></noscript>';
+
 /** `pathname` is null for a page that does not exist: it gets no canonical URL. */
 function headTags(page: PageMeta, pathname: string | null): string {
   const url = pathname === null ? null : canonicalUrl(pathname);
   return [
+    prerenderHideStyle,
     managedMeta('name', 'description', page.description),
     managedMeta('property', 'og:type', 'website'),
     managedMeta('property', 'og:title', page.title),
@@ -91,16 +97,15 @@ const section = ({ heading, paragraphs }: PageSection) =>
 
 /**
  * A sitemap page's text, inside `#root` until React's first render replaces it.
- * The script drops it where the service worker serves this document offline
- * for another path.
+ * Hidden by `#seo-prerender-hide` in JS browsers; visible in noscript/crawler.
  */
 const intro = (landing: Landing, pathname: string) =>
-  `<div id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
+  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
   `<main style="margin:auto;max-width:640px">` +
   `<h1 style="margin:0;font-size:32px;line-height:1.2">${escapeHtml(landing.heading)}</h1>` +
   landing.sections.map(section).join('') +
   `<nav style="display:flex;flex-wrap:wrap;gap:16px;margin-top:24px">${links(pathname)}</nav>` +
-  `</main></div><script>(location.pathname.replace(/(?!^)\\/+$/,"")||"/")===${JSON.stringify(pathname)}||document.getElementById("syra-intro").remove()</script>`;
+  `</main></div>`;
 
 export function renderDocument(shell: string, page: PageMeta, pathname: string | null): string {
   const path = pathname === null ? null : new URL(canonicalUrl(pathname)).pathname;
