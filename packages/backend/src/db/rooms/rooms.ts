@@ -32,7 +32,19 @@
  * persisted queue untouched.
  */
 
-import { and, asc, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  arrayOverlaps,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { descNullsLast } from '../catalog/containers';
 import { publicColumns } from '@oxy.so/db/assert';
 import { getDb, type DbOrTransaction } from '../postgres';
@@ -135,8 +147,49 @@ export interface ListRoomsOptions {
   readonly houseId?: string;
   /** House ids whose rooms this caller may not see. */
   readonly excludeHouseIds?: readonly string[];
+  /**
+   * Only rooms one of these people hosts or speaks in (`?following=true`: the
+   * people the caller follows). An empty list matches no room.
+   */
+  readonly hostOrSpeakerIn?: readonly string[];
+  /**
+   * `created` (the default): newest first, by `created_at`, the order the cursor
+   * pages through. `started`: the most recently started first. `trending`:
+   * {@link roomTrendingScore}, highest first. The two ranked orders are not
+   * paged: the route ignores the cursor with them.
+   */
+  readonly order?: RoomListingOrder;
   readonly cursor?: string;
   readonly limit: number;
+}
+
+/** How a room listing is ordered (`?sort=`). */
+export type RoomListingOrder = 'created' | 'started' | 'trending';
+
+/** `?sort=` as the listing reads it: `trending` or `started`, anything else the default. */
+export function parseRoomListingOrder(value: unknown): RoomListingOrder {
+  return value === 'trending' || value === 'started' ? value : 'created';
+}
+
+/**
+ * The trending rank of a live room, from what the room already stores: its
+ * listeners (`participants`), its speakers (each worth two listeners: a room
+ * with people talking is a room worth joining) and how long it has run. The
+ * people count is divided by the room's age in hours plus two, to the power
+ * 1.5, so a room that is filling up now outranks one that filled up hours ago
+ * and an empty new room outranks an empty old one.
+ *
+ * Moderation is the listing's own `archived = false`: a room restricted as spam
+ * or NSFW is archived (`setRoomArchived`), and no listing returns it.
+ */
+export function roomTrendingScore(): SQL {
+  return sql`(
+    (cardinality(${rooms.participants}) + 2 * cardinality(${rooms.speakers}) + 1)
+    / power(
+      greatest(extract(epoch from (now() - coalesce(${rooms.startedAt}, ${rooms.createdAt}))), 0) / 3600.0 + 2,
+      1.5
+    )
+  )`;
 }
 
 /**
@@ -176,16 +229,32 @@ export async function listRooms(
     );
   }
 
-  if (options.cursor !== undefined) {
+  if (options.hostOrSpeakerIn !== undefined) {
+    const people = [...options.hostOrSpeakerIn];
+    if (people.length === 0) return [];
+    conditions.push(or(inArray(rooms.host, people), arrayOverlaps(rooms.speakers, people)) as SQL);
+  }
+
+  const order = options.order ?? 'created';
+  if (options.cursor !== undefined && order === 'created') {
     conditions.push(sql`${rooms.id} < ${options.cursor}`);
   }
 
-  return db
+  const query = db
     .select(ROOM_PUBLIC_COLUMNS)
     .from(rooms)
-    .where(and(...conditions))
-    .orderBy(descNullsLast(rooms.createdAt))
-    .limit(options.limit);
+    .where(and(...conditions));
+  if (order === 'trending') {
+    return query
+      .orderBy(desc(roomTrendingScore()), descNullsLast(rooms.createdAt))
+      .limit(options.limit);
+  }
+  if (order === 'started') {
+    return query
+      .orderBy(descNullsLast(rooms.startedAt), descNullsLast(rooms.createdAt))
+      .limit(options.limit);
+  }
+  return query.orderBy(descNullsLast(rooms.createdAt)).limit(options.limit);
 }
 
 /** The minimal live-room shape the live-badge feed needs. */

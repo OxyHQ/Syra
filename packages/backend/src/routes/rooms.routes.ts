@@ -14,6 +14,7 @@ import {
   findRoomById,
   findRoomQueue,
   listRooms,
+  parseRoomListingOrder,
   replaceRoomStreamAndQueue,
   stopRoomStreamFields,
   updateRoom,
@@ -57,6 +58,7 @@ import {
 import { describeErrorSafely } from '../utils/error';
 import { getParam } from '../utils/reqParams';
 import { logger } from '../utils/logger';
+import { getFollowingIdSet } from '../utils/privacyHelpers';
 import {
   generateRoomToken,
   generateBroadcastToken,
@@ -1067,13 +1069,31 @@ router.post('/', async (req: AuthRequest, res: Response) => {
 /**
  * List active/scheduled rooms
  * GET /api/rooms
- * Query params: status, host, type, ownerType, houseId, limit, cursor
+ * Query params: status, host, type, ownerType, houseId, limit, cursor,
+ * following, sort
+ *
+ * `following=true`: only rooms hosted by, or with a speaker among, the people
+ * the caller follows, the most recently started first (a home row of rooms
+ * from people you follow); signed out it is empty, there being no one followed.
+ * `sort=trending`: ranked by `roomTrendingScore` (listeners, speakers, how
+ * recently it started); `sort=started`: the most recently started first. A
+ * ranked listing is one page: it ignores `cursor` and has no `nextCursor`.
  */
 router.get('/', async (req: AuthRequest, res: Response) => {
   try {
     const { status, host, type, ownerType, houseId, limit = '20', cursor } = req.query;
 
     const limitNum = Math.min(Math.max(parseInt(limit as string, 10) || 20, 1), 100);
+    const following = req.query.following === 'true';
+    const order =
+      following && req.query.sort === undefined ? 'started' : parseRoomListingOrder(req.query.sort);
+    const ranked = order !== 'created';
+
+    if (following && !req.user?.id) {
+      return res.json({ rooms: [], hasMore: false });
+    }
+    const followedIds =
+      following && req.user?.id ? [...(await getFollowingIdSet(req.user.id))] : undefined;
 
     // Withhold rooms owned by a house this caller may not see into. Without
     // this the global listing hands out titles, hosts and participant ids that
@@ -1098,12 +1118,14 @@ router.get('/', async (req: AuthRequest, res: Response) => {
           : undefined,
       houseId: typeof houseId === 'string' ? houseId : undefined,
       excludeHouseIds: hiddenHouseIds,
-      cursor: typeof cursor === 'string' ? cursor : undefined,
-      limit: limitNum + 1,
+      hostOrSpeakerIn: followedIds,
+      order,
+      cursor: typeof cursor === 'string' && !ranked ? cursor : undefined,
+      limit: ranked ? limitNum : limitNum + 1,
     });
 
-    // Check if there are more results
-    const hasMore = rooms.length > limitNum;
+    // Check if there are more results (a ranked listing is one page)
+    const hasMore = !ranked && rooms.length > limitNum;
     const roomsToReturn = hasMore ? rooms.slice(0, limitNum) : rooms;
     const nextCursor =
       hasMore && roomsToReturn.length > 0 ? roomsToReturn[roomsToReturn.length - 1].id : undefined;
