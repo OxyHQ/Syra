@@ -20,6 +20,7 @@ import {
   updateRoom,
   type RoomOwnershipFields,
   type RoomWithCredentials,
+  type UpdateRoomInput,
 } from '../db/rooms/rooms';
 import {
   canAccessRooms,
@@ -79,7 +80,7 @@ import { recordingStorage } from '../services/oxyFiles/audioStorage';
 import { oxyFileUrl } from '../services/oxyFiles/client';
 import { spaceImageUrl, uploadSpaceImage } from '../services/oxyFiles/spaceImages';
 import { processImage } from '../utils/imageProcessor';
-import { emitLiveRoomsUpdated } from '../utils/socket';
+import { emitLiveRoomsUpdated, emitToRoom } from '../utils/socket';
 import { resolvePodcastEpisode } from '../utils/syraPodcast';
 import { resolveTrack, resolveAlbumTracks, resolvePlaylistTracks } from '../utils/syraMedia';
 import {
@@ -178,9 +179,6 @@ function emitStreamStarted(
     | 'streamDurationSec'
   >,
 ) {
-  const io = global.io;
-  if (!io) return;
-
   const roomPayload = {
     roomId,
     title: room.streamTitle || undefined,
@@ -194,19 +192,11 @@ function emitStreamStarted(
     timestamp: new Date().toISOString(),
   };
 
-  io.of('/rooms').to(`room:${roomId}`).emit('room:stream:started', roomPayload);
+  emitToRoom(roomId, 'room:stream:started', roomPayload);
 }
 
 function emitStreamStopped(roomId: string) {
-  const io = global.io;
-  if (!io) return;
-
-  const roomPayload = {
-    roomId,
-    timestamp: new Date().toISOString(),
-  };
-
-  io.of('/rooms').to(`room:${roomId}`).emit('room:stream:stopped', roomPayload);
+  emitToRoom(roomId, 'room:stream:stopped', { roomId, timestamp: new Date().toISOString() });
 }
 
 function sendLiveKitIngressError(
@@ -808,15 +798,12 @@ function scheduleRecordingAutoStop(roomId: string, egressId: string, recordingId
 
       await updateRoom(roomId, { recordingEgressId: null });
 
-      const io = global.io;
-      if (io) {
-        io.of('/rooms').to(`room:${roomId}`).emit('room:recording:stopped', {
-          roomId,
-          recordingId,
-          reason: 'max_duration',
-          timestamp: new Date().toISOString(),
-        });
-      }
+      emitToRoom(roomId, 'room:recording:stopped', {
+        roomId,
+        recordingId,
+        reason: 'max_duration',
+        timestamp: new Date().toISOString(),
+      });
 
       logger.info(`Recording auto-stopped after 1 hour for room ${roomId}`);
     } catch (error) {
@@ -918,17 +905,55 @@ async function stopRecordingForRoom(room: RoomWithCredentials, reason: string = 
   clearRecordingAutoStop(room.id);
   await updateRoom(room.id, { recordingEgressId: null });
 
-  const io = global.io;
-  if (io) {
-    io.of('/rooms')
-      .to(`room:${room.id}`)
-      .emit('room:recording:stopped', {
-        roomId: room.id,
-        recordingId: recording ? recording.id : undefined,
-        reason,
-        timestamp: new Date().toISOString(),
-      });
+  emitToRoom(room.id, 'room:recording:stopped', {
+    roomId: room.id,
+    recordingId: recording ? recording.id : undefined,
+    reason,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+/**
+ * Closes a live room's session: its recording saved, its ingress removed and its
+ * stream cleared in the same update as `lifecycle` (so a room is never observable
+ * as closed while its RTMP key is still live), its LiveKit room deleted (which
+ * cuts everyone's audio), everyone in it told (`room:ended`, on which the apps
+ * leave the room) and the live listings signalled. `/end`, `/stop` and deleting
+ * a live room all close it here, so none of them leaves people in a dead room.
+ * `undefined` when the row is gone.
+ */
+async function closeLiveSession(
+  room: RoomWithCredentials,
+  lifecycle: UpdateRoomInput,
+  reason: 'room_ended' | 'room_stopped' | 'room_deleted',
+): Promise<RoomWithCredentials | undefined> {
+  try {
+    await stopRecordingForRoom(room, reason);
+  } catch (recErr) {
+    logger.error(`Error stopping recording for room ${room.id}:`, recErr);
   }
+
+  let closed: RoomWithCredentials | undefined;
+  if (room.activeIngressId) {
+    deleteIngress(room.activeIngressId).catch((err) => {
+      logger.error(`Failed to delete ingress for room ${room.id}:`, {
+        err: describeErrorSafely(err),
+      });
+    });
+    closed = await stopRoomStreamFields(room.id, lifecycle);
+  } else {
+    closed = await updateRoom(room.id, lifecycle);
+  }
+  if (!closed) return undefined;
+
+  deleteLiveKitRoomForRoom(room.id).catch((err) => {
+    logger.error(`Failed to delete LiveKit room for room ${room.id}:`, {
+      err: describeErrorSafely(err),
+    });
+  });
+  emitToRoom(room.id, 'room:ended', { roomId: room.id, timestamp: new Date().toISOString() });
+  emitLiveRoomsUpdated('ended');
+  return closed;
 }
 
 /**
@@ -1441,9 +1466,8 @@ router.post('/:id/start', async (req: AuthRequest, res: Response) => {
     }
 
     // Notify the room's clients that recording started (when enabled).
-    const io = global.io;
-    if (io && recordingDoc) {
-      io.of('/rooms').to(`room:${id}`).emit('room:recording:started', {
+    if (recordingDoc) {
+      emitToRoom(id, 'room:recording:started', {
         roomId: id,
         recordingId: recordingDoc.id,
         timestamp: new Date().toISOString(),
@@ -1507,42 +1531,16 @@ router.post('/:id/end', async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Stop active recording if any
-    try {
-      await stopRecordingForRoom(room, 'room_ended');
-    } catch (recErr) {
-      logger.error(`Error stopping recording for room ${id}:`, recErr);
-    }
-
-    // Clean up active ingress if any, then persist the end state. The stream
-    // teardown and the status change are ONE update, so a room is never
-    // observable as ended while its RTMP publishing key is still live.
-    const lifecycle = { status: RoomStatus.ENDED, endedAt: new Date() };
-    let ended;
-    if (room.activeIngressId) {
-      deleteIngress(room.activeIngressId).catch((err) => {
-        logger.error(`Failed to delete ingress for room ${id}:`, { err: describeErrorSafely(err) });
-      });
-      ended = await stopRoomStreamFields(room.id, lifecycle);
-    } else {
-      ended = await updateRoom(room.id, lifecycle);
-    }
-
+    const ended = await closeLiveSession(
+      room,
+      { status: RoomStatus.ENDED, endedAt: new Date() },
+      'room_ended',
+    );
     if (!ended) {
       return res.status(404).json({ message: 'Room not found' });
     }
 
-    // Clean up LiveKit room
-    deleteLiveKitRoomForRoom(room.id).catch((err) => {
-      logger.error(`Failed to delete LiveKit room for room ${id}:`, {
-        err: describeErrorSafely(err),
-      });
-    });
-
     logger.info(`Room ended: ${ended.id}`);
-
-    // Signal the live-rooms widget: a room left the live set.
-    emitLiveRoomsUpdated('ended');
 
     res.json({
       message: 'Room ended successfully',
@@ -1599,41 +1597,17 @@ router.post('/:id/stop', async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Stop active recording if any
-    try {
-      await stopRecordingForRoom(room, 'room_stopped');
-    } catch (recErr) {
-      logger.error(`Error stopping recording for room ${id}:`, recErr);
-    }
-
-    // Reset to scheduled so the host can go live again later, clearing the
-    // stream in the same update — see the `/end` route above.
-    const lifecycle = { status: RoomStatus.SCHEDULED, startedAt: null };
-    let stopped;
-    if (room.activeIngressId) {
-      deleteIngress(room.activeIngressId).catch((err) => {
-        logger.error(`Failed to delete ingress for room ${id}:`, { err: describeErrorSafely(err) });
-      });
-      stopped = await stopRoomStreamFields(room.id, lifecycle);
-    } else {
-      stopped = await updateRoom(room.id, lifecycle);
-    }
-
+    // Back to scheduled, so the host can go live again later.
+    const stopped = await closeLiveSession(
+      room,
+      { status: RoomStatus.SCHEDULED, startedAt: null },
+      'room_stopped',
+    );
     if (!stopped) {
       return res.status(404).json({ message: 'Room not found' });
     }
 
-    // Clean up LiveKit room
-    deleteLiveKitRoomForRoom(room.id).catch((err) => {
-      logger.error(`Failed to delete LiveKit room for room ${id}:`, {
-        err: describeErrorSafely(err),
-      });
-    });
-
     logger.info(`Room stopped (back to scheduled): ${stopped.id}`);
-
-    // Signal the live-rooms widget: the room left the live set (back to scheduled).
-    emitLiveRoomsUpdated('ended');
 
     res.json({
       message: 'Live session stopped',
@@ -2724,9 +2698,17 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    // Cannot delete a live room
-    if (room.status === RoomStatus.LIVE) {
-      return res.status(400).json({ message: 'Cannot delete a live room. End it first.' });
+    // A live room's session is closed first: its LiveKit room goes and the
+    // people in it are told, so deleting never leaves anyone in a dead room.
+    if (
+      room.status === RoomStatus.LIVE &&
+      !(await closeLiveSession(
+        room,
+        { status: RoomStatus.ENDED, endedAt: new Date() },
+        'room_deleted',
+      ))
+    ) {
+      return res.status(404).json({ message: 'Room not found' });
     }
 
     // The media queue goes with it (`ON DELETE CASCADE`); its recordings survive
@@ -2850,14 +2832,11 @@ router.post('/:id/recording/start', async (req: AuthRequest, res: Response) => {
 
     const recording = await startRecordingForRoom(room);
 
-    const io = global.io;
-    if (io) {
-      io.of('/rooms').to(`room:${id}`).emit('room:recording:started', {
-        roomId: id,
-        recordingId: recording.id,
-        timestamp: new Date().toISOString(),
-      });
-    }
+    emitToRoom(id, 'room:recording:started', {
+      roomId: id,
+      recordingId: recording.id,
+      timestamp: new Date().toISOString(),
+    });
 
     logger.info(`Recording manually started for room ${id}`);
 
