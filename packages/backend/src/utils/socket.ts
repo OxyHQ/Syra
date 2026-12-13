@@ -45,3 +45,12 @@ export const emitLiveRoomsUpdated = (reason: LiveRoomsUpdateReason): void => {
   const payload: LiveRoomsUpdatedPayload = { reason };
   io?.emit(SOCKET_EVENTS.ROOMS_LIVE_UPDATED, payload);
 };
+
+/**
+ * Send `event` to everyone joined to room `roomId`: the `room:<id>` group of the
+ * `/rooms` namespace, where `sockets/roomSocket.ts` puts each participant.
+ * Null-guarded like the signal above.
+ */
+export const emitToRoom = (roomId: string, event: string, payload: object): void => {
+  io?.of('/rooms').to(`room:${roomId}`).emit(event, payload);
+};
