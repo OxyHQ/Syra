@@ -251,7 +251,9 @@ describe('served text', () => {
   it('closes the home page with a footer naming Oxy, the legal pages and the code', async () => {
     const { body } = await get('/');
     const footer = body.match(/<footer[\s\S]*<\/footer>/)?.[0] ?? '';
-    expect(footer.replace(/<[^>]*>/g, '')).toContain('Syra is made by Oxy.');
+    expect(footer).toContain(
+      'Syra is made by <a href="https://oxy.so/" style="color:inherit">Oxy</a>.',
+    );
     expect([...footer.matchAll(/href="([^"]*)"/g)].map((match) => match[1])).toEqual([
       'https://oxy.so/',
       'https://oxy.so/transparency/legal/privacy/',
