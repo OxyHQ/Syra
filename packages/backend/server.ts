@@ -55,6 +55,7 @@ import podcastsRoutes from './src/routes/podcasts.routes';
 import episodesRoutes from './src/routes/episodes.routes';
 import entityProfileRoutes from './src/routes/entityProfile.routes';
 import roomsRoutes from './src/routes/rooms.routes';
+import robotsRoutes from './src/routes/robots.routes';
 import housesRoutes from './src/routes/houses.routes';
 import seriesRoutes from './src/routes/series.routes';
 import recordingsRoutes from './src/routes/recordings.routes';
@@ -86,6 +87,8 @@ app.use(activity.observeHttp);
 trustLoadBalancer(app);
 
 app.use(securityHeaders);
+// Ahead of the rate limit and authentication: api.syra.fm's crawler rules.
+app.use(robotsRoutes);
 // The public MCP endpoint (docs/mcp.md), ahead of the API's CORS, rate limit and
 // JSON parser: it reads its own body, answers its own CORS and authenticates
 // every request with an Oxy-issued token.

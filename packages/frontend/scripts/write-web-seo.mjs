@@ -1,7 +1,7 @@
 /**
  * Adds to the web export what a single-page app does not give crawlers:
- * `_worker.js` (per-route HTML and real 404s, see `seo/worker.ts`) and
- * `sitemap.xml`. `robots.txt` and `llms.txt` are plain files in `public/`.
+ * `_worker.js` (per-route HTML and real 404s, see `seo/worker.ts`),
+ * `sitemap.xml` and `robots.txt`. `llms.txt` is a plain file in `public/`.
  *
  * Runs last in the build: `_worker.js` runs on Cloudflare and is never served
  * to a browser, so the bundle inventory and budget do not count it.
@@ -14,6 +14,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { HomeLanding } from '../seo/HomeLanding';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
+import { renderRobots } from '../seo/robots';
 import webRoutes from './web-routes.js';
 
 const frontend = resolve(import.meta.dirname, '..');
@@ -46,4 +47,5 @@ const result = await globalThis.Bun.build({
 if (!result.success) fail(result.logs.join('\n'));
 writeFileSync(join(dist, '_worker.js'), await result.outputs[0].text());
 writeFileSync(join(dist, 'sitemap.xml'), renderSitemap());
-console.log('write-web-seo: wrote _worker.js and sitemap.xml');
+writeFileSync(join(dist, 'robots.txt'), renderRobots());
+console.log('write-web-seo: wrote _worker.js, sitemap.xml and robots.txt');

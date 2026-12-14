@@ -13,6 +13,7 @@ import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
 import { HOME_ABOUT } from '../seo/home';
 import { HomeLanding } from '../seo/HomeLanding';
 import { PAGES, sitemapPages } from '../seo/pages';
+import { renderRobots } from '../seo/robots';
 import { canonicalUrl } from '../seo/site';
 import { createWorker, type WorkerEnv } from '../seo/worker';
 
@@ -309,7 +310,7 @@ describe('crawler files', () => {
   });
 
   it('turns training crawlers away and nobody else', () => {
-    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    const robots = renderRobots();
     const groups = robots.split(/\n\s*\n/);
     const blocked = groups
       .filter((group) => /^Disallow: \/$/m.test(group))
@@ -352,7 +353,7 @@ describe('crawler files', () => {
   });
 
   it('states the content signals in one group for every crawler', () => {
-    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    const robots = renderRobots();
     expect(robots.match(/^User-agent: \*$/gm)).toHaveLength(1);
     expect(robots).toContain(
       'User-agent: *\nContent-Signal: search=yes,ai-train=no,use=reference\nAllow: /\n',
@@ -360,15 +361,13 @@ describe('crawler files', () => {
   });
 
   it('lets Google-Extended in', () => {
-    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    const robots = renderRobots();
     expect(robots).toMatch(/^User-agent: Google-Extended\nAllow: \/$/m);
     expect(robots.match(/^User-agent: Google-Extended$/gm)).toHaveLength(1);
   });
 
   it('points robots.txt at the sitemap', () => {
-    expect(readFileSync(join(root, 'public', 'robots.txt'), 'utf8')).toContain(
-      'Sitemap: https://syra.fm/sitemap.xml',
-    );
+    expect(renderRobots()).toContain('Sitemap: https://syra.fm/sitemap.xml');
   });
 
   it('links llms.txt only to indexable pages of this site', () => {
