@@ -79,10 +79,7 @@ interface InlineLoadingProps extends BaseLoadingProps {
 }
 
 export type LoadingProps =
-  | SpinnerLoadingProps
-  | TopLoadingProps
-  | SkeletonLoadingProps
-  | InlineLoadingProps;
+  SpinnerLoadingProps | TopLoadingProps | SkeletonLoadingProps | InlineLoadingProps;
 
 const SIZE_CONFIG = {
   small: {

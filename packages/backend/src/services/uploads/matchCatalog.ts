@@ -101,9 +101,7 @@ export interface AcousticNeighbour {
 }
 
 export type MatchResult =
-  | CatalogTrackMatch
-  | LockerMatch
-  | { kind: 'none'; nearestFingerprint?: AcousticNeighbour };
+  CatalogTrackMatch | LockerMatch | { kind: 'none'; nearestFingerprint?: AcousticNeighbour };
 
 /** What the chain needs to know about the file being screened. */
 export interface MatchCandidate {

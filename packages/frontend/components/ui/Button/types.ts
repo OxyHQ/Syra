@@ -8,13 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Href } from 'expo-router';
 
 export type ButtonVariant =
-  | 'primary'
-  | 'secondary'
-  | 'icon'
-  | 'floating'
-  | 'link'
-  | 'ghost'
-  | 'text';
+  'primary' | 'secondary' | 'icon' | 'floating' | 'link' | 'ghost' | 'text';
 
 export type ButtonSize = 'small' | 'medium' | 'large';
 

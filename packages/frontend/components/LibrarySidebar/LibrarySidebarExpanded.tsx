@@ -28,13 +28,7 @@ import { createTokenStyles } from '@oxy.so/bloom/theme';
 
 /** Exported so the sidebar's filter state cannot drift from the chips it renders. */
 export type LibraryFilter =
-  | 'All'
-  | 'Playlists'
-  | 'Artists'
-  | 'Albums'
-  | 'Uploads'
-  | 'Podcasts'
-  | 'Shows';
+  'All' | 'Playlists' | 'Artists' | 'Albums' | 'Uploads' | 'Podcasts' | 'Shows';
 /**
  * Every kind an entry can carry — DERIVED from {@link FILTER_KINDS} rather than
  * declared beside it.

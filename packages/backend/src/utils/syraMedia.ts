@@ -66,9 +66,7 @@ interface PlayableTrackFields {
 }
 
 type AudioUrlOutcome =
-  | { status: 'ok'; audioUrl: string }
-  | { status: 'none' }
-  | { status: 'unavailable' };
+  { status: 'ok'; audioUrl: string } | { status: 'none' } | { status: 'unavailable' };
 
 /**
  * Pick the best ingress audio URL for a track, in preference order:
@@ -163,9 +161,7 @@ export interface ResolvedTrack {
  * storage/token failure (503, retryable) so the two are never conflated.
  */
 export type ResolveTrackResult =
-  | { status: 'ok'; track: ResolvedTrack }
-  | { status: 'not_found' }
-  | { status: 'unavailable' };
+  { status: 'ok'; track: ResolvedTrack } | { status: 'not_found' } | { status: 'unavailable' };
 
 /**
  * Resolve a single Syra track by id into its playable {@link ResolvedTrack},
