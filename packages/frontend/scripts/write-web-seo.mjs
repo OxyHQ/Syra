@@ -10,6 +10,9 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { HomeLanding } from '../seo/HomeLanding';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
 import webRoutes from './web-routes.js';
 
@@ -35,7 +38,10 @@ const result = await globalThis.Bun.build({
   entrypoints: [join(frontend, 'seo/worker-entry.ts')],
   target: 'browser',
   format: 'esm',
-  define: { SYRA_WEB_ROUTES: JSON.stringify(webRoutes.readWebRoutes(join(frontend, 'app'))) },
+  define: {
+    SYRA_WEB_ROUTES: JSON.stringify(webRoutes.readWebRoutes(join(frontend, 'app'))),
+    SYRA_HOME_HTML: JSON.stringify(renderToStaticMarkup(createElement(HomeLanding))),
+  },
 });
 if (!result.success) fail(result.logs.join('\n'));
 writeFileSync(join(dist, '_worker.js'), await result.outputs[0].text());

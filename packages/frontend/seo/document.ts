@@ -4,7 +4,7 @@
  */
 import { SYRA_DEFINITION } from './home';
 import { PAGES, sitemapPages, type Landing, type PageMeta, type PageSection } from './pages';
-import { canonicalUrl, FOOTER_LINKS, MAKER, SITE_ORIGIN, SOURCE_URL } from './site';
+import { canonicalUrl, SITE_ORIGIN, SOURCE_URL } from './site';
 
 export const HEAD_MARKER = '<!--syra:head-->';
 export const ROOT_MARKER = '<!--syra:root-->';
@@ -77,7 +77,11 @@ function structuredData(): string {
   return `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, '\\u003c')}</script>`;
 }
 
-/** Hides the prerendered text in JS-enabled browsers while keeping it visible for crawlers and noscript. */
+/**
+ * Hides a page's prerendered text in JS browsers, which would otherwise see it
+ * flash before the splash. Not on the home page: there the app draws the same
+ * text (`HomeLanding.tsx`), so it stays on screen.
+ */
 const prerenderHideStyle =
   '<style id="seo-prerender-hide">#syra-intro{display:none!important}</style>' +
   '<noscript><style>#syra-intro{display:flex!important}</style></noscript>';
@@ -86,7 +90,7 @@ const prerenderHideStyle =
 function headTags(page: PageMeta, pathname: string | null): string {
   const url = pathname === null ? null : canonicalUrl(pathname);
   return [
-    prerenderHideStyle,
+    pathname !== null && new URL(canonicalUrl(pathname)).pathname !== '/' && prerenderHideStyle,
     managedMeta('name', 'description', page.description),
     managedMeta('property', 'og:type', 'website'),
     managedMeta('property', 'og:title', page.title),
@@ -119,13 +123,6 @@ const links = (pathname: string) =>
     .map(([href = '', label = '']) => anchor(href, label))
     .join(' ');
 
-/** The home page's footer: who makes Syra, the legal pages and the code. */
-const footer = () =>
-  `<footer style="margin:0 auto;width:100%;max-width:640px;padding-top:24px;display:flex;flex-wrap:wrap;gap:16px;opacity:.8">` +
-  `<span>${escapeHtml(MAKER.prefix)}${anchor(MAKER.href, MAKER.name)}.</span>` +
-  FOOTER_LINKS.map(({ href, label }) => anchor(href, label)).join(' ') +
-  `</footer>`;
-
 const section = ({ heading, paragraphs }: PageSection) =>
   [
     heading && `<h2 style="margin:24px 0 0;font-size:20px">${escapeHtml(heading)}</h2>`,
@@ -137,24 +134,31 @@ const section = ({ heading, paragraphs }: PageSection) =>
 /**
  * A sitemap page's text, inside `#root` until React's first render replaces it.
  * Hidden by `#seo-prerender-hide` in JS browsers; visible in noscript/crawler.
+ * The home page's is `homeHtml`, rendered from `HomeLanding.tsx` at build time.
  */
 const intro = (landing: Landing, pathname: string) =>
-  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;flex-direction:column;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
+  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
   `<main style="margin:auto;max-width:640px">` +
   `<h1 style="margin:0;font-size:32px;line-height:1.2">${escapeHtml(landing.heading)}</h1>` +
   landing.sections.map(section).join('') +
   `<nav style="display:flex;flex-wrap:wrap;gap:16px;margin-top:24px">${links(pathname)}</nav>` +
-  `</main>` +
-  (pathname === '/' ? footer() : '') +
-  `</div>`;
+  `</main></div>`;
 
-export function renderDocument(shell: string, page: PageMeta, pathname: string | null): string {
+export function renderDocument(
+  shell: string,
+  page: PageMeta,
+  pathname: string | null,
+  homeHtml: string,
+): string {
   const path = pathname === null ? null : new URL(canonicalUrl(pathname)).pathname;
   // Replacer functions: a `$` in the text must stay a `$`.
   return shell
     .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(page.title)}</title>`)
     .replace(HEAD_MARKER, () => headTags(page, pathname))
-    .replace(ROOT_MARKER, () => (page.landing && path ? intro(page.landing, path) : ''));
+    .replace(ROOT_MARKER, () => {
+      if (path === '/') return homeHtml;
+      return page.landing && path ? intro(page.landing, path) : '';
+    });
 }
 
 export function renderSitemap(): string {

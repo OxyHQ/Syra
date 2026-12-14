@@ -27,7 +27,7 @@ export interface WorkerEnv {
 const isShellFallback = (asset: Response) =>
   asset.status === 200 && (asset.headers.get('content-type') ?? '').startsWith('text/html');
 
-export function createWorker(routes: WebRoute[]) {
+export function createWorker(routes: WebRoute[], homeHtml: string) {
   const matchers = routes.map(({ pattern, regex }) => ({ pattern, regex: new RegExp(regex) }));
 
   return {
@@ -46,7 +46,7 @@ export function createWorker(routes: WebRoute[]) {
       if (!shell.ok) return shell;
 
       const page = route ? (PAGES[route.pattern] ?? PAGES['/']) : NOT_FOUND_PAGE;
-      const html = renderDocument(await shell.text(), page, route ? pathname : null);
+      const html = renderDocument(await shell.text(), page, route ? pathname : null, homeHtml);
 
       const headers = new Headers(shell.headers);
       // The shell's validators describe the file, not this rendering of it.

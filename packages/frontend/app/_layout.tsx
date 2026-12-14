@@ -10,6 +10,7 @@ import { AppState, Platform, StyleSheet, View, type AppStateStatus } from 'react
 
 // Components
 import AppSplashScreen from '@/components/AppSplashScreen';
+import { bootsIntoHomeLanding, HomeBoot } from '@/components/HomeBoot';
 import { PlayerBar } from '@/components/PlayerBar';
 import { MobilePlayerBar } from '@/components/MobilePlayerBar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
@@ -289,14 +290,15 @@ export default function RootLayout() {
   // Readiness is PLATFORM-AWARE:
   // - WEB renders the custom <AppSplashScreen>, which fades out when init
   //   completes and calls `onFadeComplete` (→ `fadeComplete`). So web readiness =
-  //   init complete AND the custom splash finished fading.
+  //   init complete AND the custom splash finished fading. The home page boots
+  //   on its served text instead (<HomeBoot>), which has no fade to wait for.
   // - NATIVE renders NO custom splash (the held OS splash covers the screen), so
   //   `onFadeComplete` never fires. Native readiness = init complete ALONE — else
   //   `appIsReady` would never flip and the held OS splash would hang forever.
   const startFade = splashState.initializationComplete;
   const appIsReady =
     Platform.OS === 'web'
-      ? splashState.initializationComplete && splashState.fadeComplete
+      ? splashState.initializationComplete && (bootsIntoHomeLanding || splashState.fadeComplete)
       : splashState.initializationComplete;
 
   // Hooks
@@ -392,6 +394,9 @@ export default function RootLayout() {
               </LayoutScrollProvider>
             </PortalProvider>
           </>
+        ) : bootsIntoHomeLanding ? (
+          // The home page was served with its text: keep it, no splash over it.
+          <HomeBoot />
         ) : Platform.OS === 'web' ? (
           // WEB: the custom splash covers font-load + init and fades out; its
           // `onFadeComplete` gates `appIsReady`. NATIVE renders null here — the
@@ -415,7 +420,9 @@ export default function RootLayout() {
       defaultColorPreset="purple"
       // WEB shows the custom splash while fonts load; NATIVE shows nothing here
       // because the held OS splash is already covering the screen.
-      onFontsLoading={Platform.OS === 'web' ? <AppSplashScreen /> : null}
+      onFontsLoading={
+        bootsIntoHomeLanding ? <HomeBoot /> : Platform.OS === 'web' ? <AppSplashScreen /> : null
+      }
       // App-wide dynamic ambient theming is owned entirely by Bloom: the hover/view
       // sites call `useAmbientTheme().setAmbient(...)`/`clearAmbient()` and the
       // provider consumes that store internally — no `seed` prop threading here.
