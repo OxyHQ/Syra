@@ -98,7 +98,8 @@ for phase in all pre post; do
 done
 
 # ── 3. Native and system dependencies ─────────────────────────────────────────
-docker run --rm -e EXPECTED_BUN_VERSION -v "$SCRIPTS_DIR:/probe:ro" "$IMAGE" \
+# The probe asserts the bun the version check above accepted (equal or trailing).
+docker run --rm -e EXPECTED_BUN_VERSION="$version" -v "$SCRIPTS_DIR:/probe:ro" "$IMAGE" \
   bun /probe/image-runtime-probe.cjs
 
 # ── 4. The default CMD serves ─────────────────────────────────────────────────
