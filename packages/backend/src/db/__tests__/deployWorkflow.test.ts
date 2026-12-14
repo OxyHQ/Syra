@@ -83,6 +83,12 @@ const QUALITY_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'quality.yml')
 const workflowSource = fs.readFileSync(WORKFLOW_PATH, 'utf8');
 const workflow = Bun.YAML.parse(workflowSource) as WorkflowFile;
 const quality = Bun.YAML.parse(fs.readFileSync(QUALITY_PATH, 'utf8')) as WorkflowFile;
+/** The root scripts Quality runs through `bun run check`. */
+const rootScripts = (
+  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  }
+).scripts;
 
 const selectorSteps = workflow.jobs.deploy.steps.filter((step) =>
   step.name?.startsWith('Select migrations ('),
@@ -239,20 +245,23 @@ describe('the deploy workflow releases only what Quality passed', () => {
   it('leaves Quality migrating its database BEFORE the backend suite runs', () => {
     // The check the deleted `test` job held for itself. `src/test/postgres.ts`
     // opens the schema, it does not create it.
+    // The backend suite runs inside `bun run check` (root package.json: `check`
+    // runs `test`, which runs the backend's).
     const steps = quality.jobs.quality.steps;
     const migrateAt = steps.findIndex((step) => step.run?.includes('db:migrate'));
-    const suiteAt = steps.findIndex((step) =>
-      step.run?.includes('bun run --filter @syra/backend test'),
-    );
+    const suiteAt = steps.findIndex((step) => step.run?.trim() === 'bun run check');
     expect(migrateAt).toBeGreaterThanOrEqual(0);
     expect(suiteAt).toBeGreaterThanOrEqual(0);
     expect(migrateAt).toBeLessThan(suiteAt);
+    expect(rootScripts.check).toContain('bun run test');
+    expect(rootScripts.test).toContain('bun run --filter @syra/backend test');
     expect(quality.jobs.quality.env?.TEST_DATABASE_URL).toContain('postgres://');
   });
 
   it('keeps the i18n key check the deleted `test` job was the only one to run on main', () => {
     const steps = quality.jobs.quality.steps;
-    expect(steps.some((step) => step.run?.includes('bun run check-i18n'))).toBe(true);
+    expect(steps.some((step) => step.run?.trim() === 'bun run check')).toBe(true);
+    expect(rootScripts.check).toContain('bun run --cwd packages/frontend check-i18n');
   });
 
   it('builds the arm64 image on an arm64 host, without an emulator', () => {

@@ -437,8 +437,7 @@ export async function purgeLockerCopiesOfTrack(
  * artist and the uploader are the same account.
  */
 type Responsible =
-  | { kind: 'artist'; artistId: string }
-  | { kind: 'contributor'; oxyUserId: string };
+  { kind: 'artist'; artistId: string } | { kind: 'contributor'; oxyUserId: string };
 
 async function resolveResponsible(track: { id: string; artistId: string }): Promise<Responsible> {
   const uploaderOxyUserId = await findAttestationUploader(track.id);

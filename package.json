@@ -7,7 +7,7 @@
   "workspaces": [
     "packages/*"
   ],
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs || true",
     "verify": "bun scripts/pre-push.mjs --all",
@@ -24,11 +24,17 @@
     "test:performance-gates": "bun ./scripts/test-check-frontend-bundle-imports.mjs && bun ./scripts/test-check-web-export-budget.mjs",
     "build:studio": "bun run --filter '@syra/studio' build",
     "build:backend": "bun run --filter '@syra/backend' build",
-    "test": "bun run --filter '*' test",
+    "test": "bun run --filter @syra.fm/sdk test && bun run test:sdk-transport && bun run test:sdk-sockets && bun run --filter @syra/frontend test && bun run --filter @syra/studio test && bun run test:performance-gates && bun run --filter @syra/backend test && bun run --filter @syra/shared-types test",
+    "test:sdk-transport": "bun install --cwd tests/sdk-transport --frozen-lockfile --minimum-release-age=0 && bun run --cwd tests/sdk-transport typecheck && bun run --cwd tests/sdk-transport test",
+    "test:sdk-sockets": "bun run --cwd packages/sdk typecheck:socket-tests && bun install --cwd tests/sdk-sockets --frozen-lockfile --minimum-release-age=0 && bun run --cwd tests/sdk-sockets typecheck && bun run --cwd tests/sdk-sockets test",
     "lint": "biome check . && bun run --filter '@syra/frontend' lint && bun run --filter '@syra/studio' lint",
+    "format": "biome format --write .",
+    "typecheck": "bun run build:shared-types && bun run build:contracts && bun run build:sdk && bun run --filter '*' typecheck",
+    "check": "bun run doctor:oxy && bun run i18n:check && bun run validate:ai-architecture && bun run validate:agents-md && bun run check:bun-pin && bun run typecheck && bun run check:public-openapi && bun run lint && bun run validate:secrets && bun run --cwd packages/backend db:check-locks && bun run check:migrations && bun run --cwd packages/frontend check-i18n && bun run check:bundle-imports && bun run test",
+    "validate:secrets": "bun scripts/test-check-secret-scan.mjs && bun scripts/check-secret-scan.mjs",
+    "check:migrations": "cd packages/backend && DATABASE_URL=${DATABASE_URL:-$TEST_DATABASE_URL} bun run db:generate && { [ -z \"$(git status --porcelain -- drizzle)\" ] || { echo \"db:generate produced changes under drizzle/ that are not committed: a schema/*.ts edit landed without its matching migration. Run 'bun run db:generate', inspect the SQL and commit it with the schema edit.\" >&2; git status --porcelain -- drizzle; git --no-pager diff -- drizzle; exit 1; }; }",
     "i18n:check": "oxy-doctor-i18n --ci",
     "lint:fix": "biome check --write .",
-    "format": "biome format --write .",
     "validate:ai-architecture": "bun ./scripts/validate-ai-architecture.mjs && bun ./scripts/test-validate-ai-architecture.mjs",
     "validate:agents-md": "bun ./scripts/check-agents-md-size.mjs && bun ./scripts/test-check-agents-md-size.mjs",
     "check:bun-pin": "bun ./scripts/check-bun-pin.mjs && bun ./scripts/test-check-bun-pin.mjs",
@@ -43,8 +49,8 @@
     "check:public-openapi": "bun scripts/check-public-openapi.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "@oxy.so/doctor": "1.10.1",
+    "@biomejs/biome": "2.6.11",
+    "@oxy.so/doctor": "1.11.1",
     "@types/node": "^20.0.0",
     "typescript": "~5.9.2"
   },

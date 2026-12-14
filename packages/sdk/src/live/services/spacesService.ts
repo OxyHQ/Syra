@@ -88,8 +88,7 @@ interface PaginatedResult<T> {
  * `{ ok:false }`.
  */
 export type PodcastFetchResult<T> =
-  | { ok: true; items: T[]; hasMore: boolean; offset: number }
-  | { ok: false };
+  { ok: true; items: T[]; hasMore: boolean; offset: number } | { ok: false };
 
 interface RecordingResponse {
   recording: Recording;

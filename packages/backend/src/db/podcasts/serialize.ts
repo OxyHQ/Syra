@@ -222,8 +222,7 @@ export function episodeImageIds(row: EpisodeRow): (string | null)[] {
  * it is a type error at the call site.
  */
 export type PodcastViewer =
-  | { readonly isOwner: true }
-  | { readonly isOwner: false; readonly readyEpisodeCount: number };
+  { readonly isOwner: true } | { readonly isOwner: false; readonly readyEpisodeCount: number };
 
 /** The viewer, plus the child-table collections a caller chose to load. */
 export interface PodcastDtoContext {

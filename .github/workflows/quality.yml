@@ -254,38 +254,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           # The one pin is package.json's `packageManager`; check:bun-pin holds
-          # the backend image's literal oven/bun tag to it.
+          # the backend image's literal oven/bun tag to it (or a patch behind).
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
 
-      - name: Check Oxy dependency health
-        run: bun run doctor:oxy
-
-      # Translation keys follow ADR 0055: nested identifier segments under a
-      # namespace, every locale shaped like English. Missing translations warn.
-      - name: Translation keys (ADR 0055)
-        run: bun run i18n:check
-
-      # Syra never owns inference-provider credentials or talks to a model
-      # provider/Kaana directly. One-shot product AI belongs behind the Oxy
-      # inference edge through @oxy.so/core; conversations and agents belong in
-      # Alia. Metadata providers (MusicBrainz, AcoustID, LRCLIB, Podcast Index,
-      # etc.) are intentionally outside this rule and remain Syra integrations.
-      - name: Guard canonical AI routing
-        run: bun run validate:ai-architecture
-
-      # AGENTS.md is prepended to EVERY agent session, so its bytes are paid on
-      # every task forever, and it grows by accretion — one reasonable paragraph
-      # at a time, invisible per-commit. Nothing breaks when it grows, which is
-      # why a gate rather than a convention. Reads the tracked file listing only.
-      - name: Guard the AGENTS.md budget
-        run: bun run validate:agents-md
-
-      # Every workflow reads bun from `packageManager`, but the backend image's
-      # `COPY --from=oven/bun:<tag>` is a literal. A bump that missed it would
-      # build the image with a bun that neither wrote bun.lock nor ran CI.
-      - name: Guard the bun pin
-        run: bun run check:bun-pin
+      # The upload screening suite (backend tests, in `bun run check` below) shells
+      # out to real binaries rather than mocking them: ffprobe measures a fixture's
+      # true duration/codec, ffmpeg builds the fixtures and drives the HLS
+      # packager, and fpcalc produces the Chromaprint fingerprints the dedup tiers
+      # match on. Without them 43 tests fail in under a millisecond each.
+      - name: Install audio toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools
 
       # The production image's build inputs (Dockerfile, context, target and
       # both .dockerignore files) must match the one reviewed pin in
@@ -297,174 +276,49 @@ jobs:
         uses: OxyHQ/oxy/.github/actions/reviewed-image@main
         with:
           phase: check
-      # shared-types and the SDK are consumed as built output (dist/lib) by the
-      # apps, so their typechecks — and the apps' — need them built first, same
-      # order the deploy workflows use.
-      - run: bun run build:shared-types
-      - run: bun run build:contracts
-      - run: bun run build:sdk
-      # packages/contracts/openapi.json is the published wire contract of the
-      # public routes; it must be what the Zod contract generates.
-      - run: bun run check:public-openapi
-      - name: Typecheck all packages
-        run: bun run --filter '*' typecheck
-      # The SDK suite ran nowhere in CI: its live-rooms UI tests (the icon glyphs
-      # hidden from screen readers, the Create Room sheet's inline failure) are
-      # its only guard, and the SDK has no eslint config to catch a raw
-      # @expo/vector-icons import instead.
-      - name: SDK tests
-        run: bun run --filter @syra.fm/sdk test
-      - name: Built SDK with published Oxy transport
-        run: |
-          bun install --cwd tests/sdk-transport --frozen-lockfile --minimum-release-age=0
-          bun run --cwd tests/sdk-transport typecheck
-          bun run --cwd tests/sdk-transport test
-      - name: Packed live socket SDK with minimum published Oxy transport
-        run: |
-          bun run --cwd packages/sdk typecheck:socket-tests
-          bun install --cwd tests/sdk-sockets --frozen-lockfile --minimum-release-age=0
-          bun run --cwd tests/sdk-sockets typecheck
-          bun run --cwd tests/sdk-sockets test
-      # Biome formats and lints EVERY package (root `biome.json`). `biome ci`
-      # fails on formatting drift and on error-level rules, not on warnings, so
-      # the baselined backlog (rules set to "warn" when Biome was adopted) does
-      # not block while it is paid down.
-      - name: Biome
-        run: bunx biome ci .
-      # No issued credential material (provider keys, Atlas URIs with a password,
-      # `whsec_` secrets, private keys) and no tracked `.env` in the tree:
-      # scripts/check-secret-scan.mjs, a copy of OxyHQ/oxy's. The fixture tests run
-      # first, so a green scan means it can still fail. The pre-push hook runs the
-      # same scan; GitHub push protection is the server-side half.
-      - name: Secret scan
-        run: |
-          bun scripts/test-check-secret-scan.mjs
-          bun scripts/check-secret-scan.mjs
-      # The minimal ESLint left in the two Expo apps holds only what Biome has no
-      # rule for (eslint-plugin-expo's EXPO_PUBLIC_* env-var rules and the React
-      # Compiler rules). `expo lint` exits non-zero only on errors.
-      - name: Lint (Expo ESLint remnants)
-        run: |
-          cd packages/frontend && bun run lint
-          cd ../studio && bun run lint
-      # The backend suite was not run by ANY workflow before this: quality
-      # typechecked and linted, and the deploy workflows only build. A guard that
-      # no job executes is a comment — the moderation integration's invariants
-      # (the intake transaction commits both writes or neither; the webhook
-      # receiver refuses a parsed body) are enforced only by these tests, and
-      # they run against a real Postgres rather than a mock, which is what makes
-      # them worth gating on: a mocked `insert` that rejects leaves no aborted
-      # transaction behind, so a unique-violation recovery path passes in the
-      # test and fails against a server.
-      # The upload screening suite shells out to real binaries rather than mocking
-      # them: ffprobe measures a fixture's true duration/codec, ffmpeg builds the
-      # fixtures and drives the HLS packager, and fpcalc produces the Chromaprint
-      # fingerprints the dedup tiers match on. Without them 43 tests fail in under
-      # a millisecond each — the signature of a missing executable, not a bad
-      # assertion. `chromaprint` is the package that provides fpcalc (the Debian
-      # name `libchromaprint-tools` is a different distribution's).
-      - name: Install audio toolchain
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools
 
-      # Every Oxy app shares ONE Postgres, so a migration that holds an ACCESS
-      # EXCLUSIVE lock on a table read per request while it backfills or builds
-      # an index stalls every product on it (oxy, 2026-10-16). The rules are
-      # oxy's MIGRATION-CONTRACT.md ("Every migration keeps its locks short"),
-      # checked by @oxy.so/db's own gate for every migration after 0036; the
-      # hot tables are the ones a listener's request reads. A reviewed
-      # exception says why in its file: `-- oxy:lock-review=<reason>`.
-      - name: Check migration locks
-        working-directory: packages/backend
-        run: bun run db:check-locks
-
-      # Schema-vs-migration drift gate (Task 4 review, Critical #2): every
-      # DB-backed test below runs against the already-MIGRATED database,
-      # which does not move when a `schema/*.ts` file changes. A committed
-      # schema edit with no matching migration was invisible to every other
-      # step in this workflow — `db:generate` reporting "no schema changes"
-      # was a line in an implementer's report, not a gate, until this step.
-      # It catches THAT gap only: `drizzle-kit generate` diffs the current
-      # `schema/*.ts` against the latest recorded snapshot, so it reports
-      # nothing to do whenever they already agree — it does not re-read an
-      # already-generated migration's SQL and re-verify it against its own
-      # snapshot, so a migration file hand-edited after generation (schema
-      # and snapshot left untouched) produces no diff here and is not caught
-      # by this step. `drizzle-kit generate` never opens a database
-      # connection (verified directly: it succeeds identically against an
-      # unreachable `DATABASE_URL`) — only `drizzle.config.ts`'s own guard
-      # requires the variable to be SET, so this can run before Postgres is
-      # migrated, or even before it is reachable.
-      - name: Check schema/migration drift
-        working-directory: packages/backend
-        run: |
-          bun run db:generate
-          if [ -n "$(git status --porcelain -- drizzle)" ]; then
-            echo "::error::db:generate produced changes under drizzle/ that are not committed. A schema/*.ts edit landed without its matching migration. Run 'bun run db:generate' locally, inspect the SQL, and commit the result in the same change as the schema edit." >&2
-            git status --porcelain -- drizzle
-            git --no-pager diff -- drizzle
-            exit 1
-          fi
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-
-      # `src/db/__tests__/gates.test.ts`'s schema-invariant and expiry-index
-      # gates only need a live, reachable Postgres to pass Task 1's floors
-      # (`minimumTables`/`minimumColumns` at 0, `EXPIRY_SWEEP_TARGETS` empty)
-      # — migrating first is not required for THEM. This step exists anyway
-      # because it is the thing Step 10 of the plan actually asks to be
-      # proven: that the real migrator, pointed at a fresh service database
-      # with a genuinely empty journal, succeeds and applies nothing.
-      # `DATABASE_URL` here (not `TEST_DATABASE_URL`): the migrator always
-      # reads `DATABASE_URL`, the same variable it reads in every other
-      # environment; `TEST_DATABASE_URL` is only the job-level name the test
-      # suite falls back to (see gates.test.ts's `beforeAll`).
+      # Proves that the real migrator, pointed at a fresh service database with
+      # a genuinely empty journal, succeeds. `DATABASE_URL` here (not
+      # `TEST_DATABASE_URL`): the migrator always reads `DATABASE_URL`.
       - name: Migrate Postgres (CI service)
         working-directory: packages/backend
         run: bun run db:migrate --phase=all --target-database=syra_ci
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
-      # 25 suites, 213 assertions, under two seconds — and until now CI ran none
-      # of them, so every claim the listener app made about itself was
-      # unfalsifiable here. The library sidebar bug this workflow change ships
-      # alongside is exactly the kind a frontend test catches and a backend one
-      # cannot: the data was there and the component refused to render it.
-      - name: Frontend tests
-        run: bun run --filter @syra/frontend test
-
-      # The studio suite ran, but never on a PULL REQUEST. `deploy-studio.yml`
-      # has a `Test studio` step, and this workflow is the only one with a
-      # `pull_request` trigger at all — so the studio's tests could only ever
-      # fail AFTER a merge, and only when the push's paths matched that
-      # workflow's filter. A path miss skips the job, and a skipped job reports
-      # its workflow green. The creator portal is where an owner destroys a
-      # show, so its confirm-then-delete tests have to be able to fail while the
-      # change is still a proposal.
-      - name: Studio tests
-        run: bun run --filter @syra/studio test
-
-      # i18n key integrity. tsc cannot see this: i18next renders the raw key
-      # when it cannot resolve one, so a renamed key ships as dotted identifiers
-      # on screen in every language rather than failing anything. Moved here
-      # from deploy-aws.yml's former `test` job, which was the only thing that
-      # ran it on a push to main; deploy-frontends.yml still runs it too.
-      - name: Check i18n keys
-        run: cd packages/frontend && bun run check-i18n
-
-      - name: Guard bundle imports
-        run: bun run check:bundle-imports
+      # `bun run check` is the whole gate (package.json), in this order:
+      # - doctor:oxy, i18n:check (translation keys, ADR 0055),
+      #   validate:ai-architecture (no inference provider or Kaana call from
+      #   Syra: one-shot AI goes through @oxy.so/core, agents through Alia),
+      #   validate:agents-md (AGENTS.md is paid on every agent session),
+      #   check:bun-pin (the backend image's literal oven/bun tag equals the
+      #   pin, or trails it by a patch on the same minor with a warning).
+      # - typecheck: builds shared-types, contracts and the SDK first (the apps
+      #   consume their dist), then every package.
+      # - check:public-openapi: packages/contracts/openapi.json is what the Zod
+      #   contract generates.
+      # - lint: Biome over every package (root `biome.jsonc`; error-level rules
+      #   fail, the baselined warnings do not), then the minimal Expo ESLint of
+      #   the frontend and the studio (EXPO_PUBLIC_* and React Compiler rules).
+      # - validate:secrets: no issued credential material and no tracked `.env`,
+      #   its fixture tests first. The pre-push hook runs the same scan.
+      # - db:check-locks: every Oxy app shares one Postgres, so no new migration
+      #   may hold a long lock on a hot table (oxy MIGRATION-CONTRACT.md).
+      # - check:migrations: `db:generate` leaves drizzle/ unchanged, so no schema
+      #   edit landed without its migration (it never opens a database).
+      # - check-i18n (frontend key integrity tsc cannot see), check:bundle-imports.
+      # - test: the SDK, the built and packed SDK against the published Oxy
+      #   transport, the frontend and studio (Jest), the performance-gate
+      #   mutation tests, the backend against this job's real Postgres, then
+      #   contracts and shared-types.
+      - name: Check (bun run check)
+        run: bun run check
 
       - name: Export listener frontend
         run: bun run build:frontend
 
       - name: Enforce web bundle budget
         run: bun run check:web-bundle-budget
-
-      - name: Mutation-test performance gates
-        run: bun run test:performance-gates
-
-      - name: Backend tests
-        run: bun run --filter @syra/backend test
 
   # quality's hosted twin in the Seldon race: the same name, services, env and steps.
   quality-hosted:

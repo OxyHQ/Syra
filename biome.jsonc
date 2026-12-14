@@ -1,66 +1,23 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
-  "vcs": {
-    "enabled": true,
-    "clientKind": "git",
-    "useIgnoreFile": true,
-    "defaultBranch": "main"
-  },
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "extends": ["@oxy.so/doctor/biome"],
   "files": {
-    "ignoreUnknown": true,
-    "includes": [
-      "**",
-      "!**/node_modules",
-      "!.worktrees",
-      "!**/dist",
-      "!**/coverage",
-      "!**/.expo",
-      "!**/.next",
-      "!**/drizzle/meta",
-      "!**/*.generated.*",
-      "!docs/audits",
-      "!**/__fixtures__/*.json",
-      "!packages/backend/data"
-    ]
-  },
-  "formatter": {
-    "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineWidth": 100,
-    "lineEnding": "lf"
-  },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "single",
-      "jsxQuoteStyle": "double",
-      "semicolons": "always",
-      "trailingCommas": "all",
-      "arrowParentheses": "always",
-      "bracketSpacing": true
-    }
-  },
-  "json": {
-    "formatter": {
-      "trailingCommas": "none"
-    }
-  },
-  "assist": {
-    "enabled": true,
-    "actions": {
-      "source": {
-        "organizeImports": "off"
-      }
-    }
+    "includes": ["!docs/audits", "!**/__fixtures__/*.json", "!packages/backend/data"]
   },
   "linter": {
-    "enabled": true,
     "rules": {
-      "preset": "recommended",
       "a11y": {
         "noSvgWithoutTitle": "warn"
       },
       "correctness": {
+        // New in Biome 2.6; baselined at the bump, tighten in a follow-up
+        "noComponentHookFactories": "warn",
+        // Bloom's Button and expo-router's Link render their children inside a <Text>, and
+        // <title> in app/+html.tsx is the web document's head.
+        "noReactNativeRawText": {
+          "level": "error",
+          "options": { "skip": ["Button", "Link", "title"] }
+        },
         "noUnsafeOptionalChaining": "warn",
         "useExhaustiveDependencies": "warn",
         "useHookAtTopLevel": "error",
@@ -81,6 +38,11 @@
     }
   },
   "overrides": [
+    {
+      // The home page's text as DOM, rendered into the served HTML: no React Native text rule.
+      "includes": ["packages/frontend/seo/**"],
+      "linter": { "rules": { "correctness": { "noReactNativeRawText": "off" } } }
+    },
     {
       "includes": ["**/eas.json"],
       "json": {

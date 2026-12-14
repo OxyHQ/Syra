@@ -88,8 +88,10 @@ bun run build:sdk
 bun run build:frontend
 bun run build:studio
 bun run build:backend
-bun run test                 # every package
+bun run typecheck            # builds shared-types, contracts and the SDK, then every package
+bun run test                 # every package's suite
 bun run lint                 # Biome (every package) + the Expo apps' minimal ESLint
+bun run check                # what CI runs: lint, typecheck, tests and the repo's validators
 bun run lint:fix             # Biome safe fixes and formatting
 bun run format               # Biome formatter only
 bun run clean
@@ -165,7 +167,7 @@ Instructions for AI coding agents live in [`AGENTS.md`](./AGENTS.md).
 
 ## Contributing
 
-Contributions are welcome, especially from people who make music and can tell us where the product gets an artist's needs wrong. Open an issue or a pull request, and run `bun run test && bun run lint` before you do. Org wide [contributing notes](https://github.com/OxyHQ/.github/blob/main/CONTRIBUTING.md), the [security policy](https://github.com/OxyHQ/.github/blob/main/SECURITY.md) and the [code of conduct](https://github.com/OxyHQ/.github/blob/main/CODE_OF_CONDUCT.md) live in the organisation profile.
+Contributions are welcome, especially from people who make music and can tell us where the product gets an artist's needs wrong. Open an issue or a pull request, and run `bun run check` before you do. Org wide [contributing notes](https://github.com/OxyHQ/.github/blob/main/CONTRIBUTING.md), the [security policy](https://github.com/OxyHQ/.github/blob/main/SECURITY.md) and the [code of conduct](https://github.com/OxyHQ/.github/blob/main/CODE_OF_CONDUCT.md) live in the organisation profile.
 
 ## License
 
