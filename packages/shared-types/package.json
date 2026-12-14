@@ -35,6 +35,10 @@
       "types": "./dist/index.d.ts",
       "browser": "./dist/browser/index.js",
       "default": "./dist/index.js"
+    },
+    "./crawler-policy": {
+      "types": "./dist/crawler-policy.d.ts",
+      "default": "./dist/crawler-policy.js"
     }
   }
 }

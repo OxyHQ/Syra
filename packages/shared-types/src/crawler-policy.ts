@@ -1,4 +1,13 @@
-# As a condition of accessing this website, you agree to abide by the following
+/**
+ * The crawler policy of syra.fm's hosts, the one source of their `robots.txt`:
+ * the API serves it as it is (`backend/src/routes/robots.routes.ts`) and the web
+ * build adds the site's own lines to it (`frontend/seo/robots.ts`). The zone's
+ * Cloudflare-managed `robots.txt` is off, so what the origins serve is all a
+ * crawler gets.
+ *
+ * Its own export path, not the package index: the apps bundle the index.
+ */
+export const CRAWLER_POLICY = `# As a condition of accessing this website, you agree to abide by the following
 # content signals:
 
 # (a)  If a Content-Signal = yes, you may collect content for the corresponding
@@ -116,15 +125,4 @@ Disallow: /
 
 User-agent: CitibotSiteCrawler
 Disallow: /
-
-# Crawlers that collect training data. Search engines and the fetches a person
-# asks an assistant for stay allowed above.
-User-agent: GPTBot
-User-agent: ClaudeBot
-User-agent: CCBot
-User-agent: Applebot-Extended
-User-agent: Bytespider
-User-agent: meta-externalagent
-Disallow: /
-
-Sitemap: https://syra.fm/sitemap.xml
+`;
