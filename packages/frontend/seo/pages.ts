@@ -8,6 +8,7 @@
  * not import it.
  */
 import en from '../locales/en.json';
+import { HOME_ABOUT, HOME_HEADING } from './home';
 
 export interface PageSection {
   heading?: string;
@@ -50,39 +51,9 @@ const privatePage = (title: string, description: string): PageMeta => ({
 const itemPage = (description: string): PageMeta => publicPage(en.seo.defaultTitle, description);
 
 const HOME: Landing = {
-  updated: '2026-12-04',
-  heading: en.home.seo.description,
-  sections: [
-    {
-      paragraphs: [
-        en.seo.defaultDescription,
-        'Syra is a music and podcast platform for iOS, Android and the web. Artists upload their own work, listeners stream it, and live audio rooms run on top of the same catalogue.',
-      ],
-    },
-    {
-      heading: 'Music',
-      paragraphs: [
-        'Every track is Syra hosted, and music enters through exactly one path: a creator uploads it, it is transcoded for streaming, and it becomes playable.',
-        'Browse music by genre, search for tracks, albums, artists and playlists, start a song or artist radio, and see lyrics and credits. Sign in to build playlists and find them on every device. A playlist can be public, private or unlisted, and its owner can invite editors and viewers.',
-      ],
-    },
-    {
-      heading: 'Podcasts',
-      paragraphs: [
-        `${en.podcasts.seo.description}. Find a podcast, subscribe to a show and continue listening to the episodes you started.`,
-      ],
-    },
-    {
-      heading: 'Live audio rooms',
-      paragraphs: [`${en.live.subtitle} Start a room and invite people to listen and talk.`],
-    },
-    {
-      heading: 'For creators and developers',
-      paragraphs: [
-        'Syra Studio is the creator portal: register and upload music, run insights, manage podcast shows and episodes, and go live. The public SDK, @syra.fm/sdk, is a headless catalogue client plus the live rooms engine.',
-      ],
-    },
-  ],
+  updated: '2026-12-14',
+  heading: HOME_HEADING,
+  sections: HOME_ABOUT,
 };
 
 const BROWSE: Landing = {

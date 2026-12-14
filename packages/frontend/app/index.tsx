@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import { useOxy } from '@oxy.so/services/ui/client';
 import { RoomCard, useLiveRoom, createRoomsService, type Room } from '@syra.fm/sdk/live';
 import SEO from '@/components/SEO';
+import { HomeAbout, HomeFooterLinks } from '@/components/HomeAbout';
 import { MediaCard } from '@/components/MediaCard';
 import { ResponsiveGrid } from '@/components/ResponsiveGrid';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -1079,12 +1080,15 @@ const HomeContent: React.FC<HomeContentProps> = ({
           </ResponsiveGrid>
         </HomeSectionBlock>
 
+        {/* Web only, signed out: what Syra is, as the served HTML says it. */}
+        <HomeAbout />
+
         {/* Legal. Filing a copyright report is a PUBLIC flow — the endpoint
               takes no auth because rights holders are usually not Syra users —
               but Settings, the other entry point, is behind the sign-in wall.
               Home is the one surface every visitor reaches, so the publicly
               reachable entry point lives here. */}
-        <View style={styles.footer}>
+        <View style={styles.footer} role="contentinfo">
           <Pressable
             onPress={() => router.push('/copyright/report')}
             hitSlop={8}
@@ -1093,6 +1097,7 @@ const HomeContent: React.FC<HomeContentProps> = ({
           >
             <Text style={[themed.mutedText, styles.footerLink]}>{t('common.reportCopyright')}</Text>
           </Pressable>
+          <HomeFooterLinks />
         </View>
       </ScrollView>
     </View>

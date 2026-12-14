@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
+import { HOME_ABOUT } from '../seo/home';
 import { PAGES, sitemapPages } from '../seo/pages';
 import { canonicalUrl } from '../seo/site';
 import { createWorker, type WorkerEnv } from '../seo/worker';
@@ -143,13 +144,50 @@ describe('served head', () => {
     expect((await get('/browse')).body).not.toContain('content="noindex"');
   });
 
-  it('declares the organization and the website', async () => {
+  it('declares Syra as an Oxy product, pointing at Oxy by @id', async () => {
     const { body } = await get('/');
     const json = body.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? '';
-    const types = (JSON.parse(json) as { '@graph': { '@type': string }[] })['@graph'].map(
-      (node) => node['@type'],
-    );
-    expect(types).toEqual(['Organization', 'WebSite']);
+    const graph = (JSON.parse(json) as { '@graph': Record<string, unknown>[] })['@graph'];
+    const oxy = { '@id': 'https://oxy.so/#organization' };
+    const syra = { '@id': 'https://syra.fm/#organization' };
+
+    expect(graph.map((node) => node['@id'])).toEqual([
+      oxy['@id'],
+      syra['@id'],
+      'https://syra.fm/#website',
+      'https://syra.fm/#app',
+    ]);
+    expect(graph[0]).toEqual({
+      '@type': 'Organization',
+      ...oxy,
+      name: 'Oxy',
+      legalName: 'Oxy Platforms, Inc.',
+      url: 'https://oxy.so/',
+    });
+    expect(graph[1]).toEqual({
+      '@type': ['Organization', 'Brand'],
+      ...syra,
+      name: 'Syra',
+      alternateName: 'Syra by Oxy',
+      url: 'https://syra.fm/',
+      logo: {
+        '@type': 'ImageObject',
+        url: 'https://syra.fm/icons/icon-512.png',
+        width: 512,
+        height: 512,
+      },
+      description: 'Syra is a music and podcast platform for iOS, Android and the web.',
+      parentOrganization: oxy,
+      sameAs: ['https://github.com/OxyHQ/Syra', 'https://oxy.so/apps/syra/'],
+    });
+    expect(graph[2]).toMatchObject({ '@type': 'WebSite', publisher: syra });
+    expect(graph[3]).toMatchObject({
+      '@type': 'SoftwareApplication',
+      applicationCategory: 'MultimediaApplication',
+      publisher: oxy,
+      brand: syra,
+    });
+    expect(json).not.toMatch(/offers|aggregateRating/);
   });
 
   it('gives X the same title and description as the page', async () => {
@@ -191,8 +229,42 @@ describe('served text', () => {
     expect(body).not.toContain('content="noindex"');
   });
 
-  it('serves at least 150 words on the home page', async () => {
-    expect(introText((await get('/')).body).split(/\s+/).length).toBeGreaterThanOrEqual(150);
+  it('titles and heads the home page with the brand and what it is', async () => {
+    const { body } = await get('/');
+    expect(body).toContain('<title>Syra: music, podcasts and live audio rooms | Oxy</title>');
+    expect(body).toContain('>Syra, music and podcasts by Oxy</h1>');
+  });
+
+  it('answers what Syra is in 300 to 500 words under question headings', async () => {
+    const { body } = await get('/');
+    const about = HOME_ABOUT.flatMap(({ paragraphs }) => paragraphs);
+    const words = about.join(' ').split(/\s+/).length;
+    expect(words).toBeGreaterThanOrEqual(300);
+    expect(words).toBeLessThanOrEqual(500);
+    expect(HOME_ABOUT.every(({ heading }) => heading.endsWith('?'))).toBe(true);
+    expect(body.match(/<h2/g)).toHaveLength(HOME_ABOUT.length);
+
+    const visible = introText(body).replace(/\s+/g, ' ');
+    expect(visible.length).toBeGreaterThanOrEqual(3000);
+  });
+
+  it('closes the home page with a footer naming Oxy, the legal pages and the code', async () => {
+    const { body } = await get('/');
+    const footer = body.match(/<footer[\s\S]*<\/footer>/)?.[0] ?? '';
+    expect(footer).toContain(
+      'Syra is made by <a href="https://oxy.so/" style="color:inherit">Oxy</a>.',
+    );
+    expect([...footer.matchAll(/href="([^"]*)"/g)].map((match) => match[1])).toEqual([
+      'https://oxy.so/',
+      'https://oxy.so/transparency/legal/privacy/',
+      'https://oxy.so/transparency/legal/terms/',
+      'https://github.com/OxyHQ/Syra',
+    ]);
+    expect((await get('/browse')).body).not.toContain('<footer');
+  });
+
+  it('keeps words that do not describe Syra out of its copy', async () => {
+    expect((await get('/')).body).not.toMatch(/open.source|ad.free|no ads/i);
   });
 
   it('leaves #root empty everywhere else', async () => {
@@ -234,15 +306,55 @@ describe('crawler files', () => {
     const blocked = groups
       .filter((group) => /^Disallow: \/$/m.test(group))
       .flatMap((group) => [...group.matchAll(/^User-agent: (.+)$/gm)].map((match) => match[1]));
-    expect(blocked).toEqual([
-      'GPTBot',
-      'ClaudeBot',
-      'CCBot',
-      'Google-Extended',
-      'Applebot-Extended',
-      'Bytespider',
-      'meta-externalagent',
-    ]);
+    expect([...new Set(blocked)].sort()).toEqual(
+      [
+        'Amazonbot',
+        'Applebot-Extended',
+        'AwarioRssBot',
+        'AwarioSmartBot',
+        'BorderxBot',
+        'Bytespider',
+        'CCBot',
+        'CitibotSiteCrawler',
+        'ClaudeBot',
+        'Claude-Web',
+        'Cotoyogi',
+        'Diffbot',
+        'FishBot',
+        'GPTBot',
+        'Google-CloudVertexBot',
+        'GoogleOther',
+        'ICC-Crawler',
+        'KimiBot',
+        'MistralAI-Training',
+        'NavuBot',
+        'QualifiedBot',
+        'SemrushBot-SWA',
+        'WARDBot',
+        'anthropic-ai',
+        'atlassian-bot',
+        'cohere-ai',
+        'magpie-crawler',
+        'meta-externalagent',
+        'omgili',
+      ].sort(),
+    );
+    expect(blocked).not.toContain('Baiduspider');
+    expect(blocked).not.toContain('PetalBot');
+  });
+
+  it('states the content signals in one group for every crawler', () => {
+    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    expect(robots.match(/^User-agent: \*$/gm)).toHaveLength(1);
+    expect(robots).toContain(
+      'User-agent: *\nContent-Signal: search=yes,ai-train=no,use=reference\nAllow: /\n',
+    );
+  });
+
+  it('lets Google-Extended in', () => {
+    const robots = readFileSync(join(root, 'public', 'robots.txt'), 'utf8');
+    expect(robots).toMatch(/^User-agent: Google-Extended\nAllow: \/$/m);
+    expect(robots.match(/^User-agent: Google-Extended$/gm)).toHaveLength(1);
   });
 
   it('points robots.txt at the sitemap', () => {
