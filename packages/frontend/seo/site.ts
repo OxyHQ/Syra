@@ -21,3 +21,13 @@ export const FOOTER_LINKS = [
   { label: 'Terms', href: 'https://oxy.so/transparency/legal/terms/' },
   { label: 'Source code', href: SOURCE_URL },
 ];
+
+/** The links the home page's text ends with: this site's pages, then the two the copy names. */
+export const HOME_LINKS = [
+  { label: 'Browse', href: '/browse' },
+  { label: 'Podcasts', href: '/podcasts' },
+  { label: 'Live', href: '/live' },
+  { label: 'Report a copyright violation', href: '/copyright/report' },
+  { label: 'Syra Studio', href: 'https://studio.syra.fm/' },
+  { label: '@syra.fm/sdk', href: 'https://www.npmjs.com/package/@syra.fm/sdk' },
+];

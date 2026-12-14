@@ -7,8 +7,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
 import { HOME_ABOUT } from '../seo/home';
+import { HomeLanding } from '../seo/HomeLanding';
 import { PAGES, sitemapPages } from '../seo/pages';
 import { canonicalUrl } from '../seo/site';
 import { createWorker, type WorkerEnv } from '../seo/worker';
@@ -19,7 +22,8 @@ const { readWebRoutes } = require('../scripts/web-routes') as {
 };
 const routes = readWebRoutes(join(root, 'app'));
 const shell = readFileSync(join(root, 'public', 'index.html'), 'utf8');
-const worker = createWorker(routes);
+const homeHtml = renderToStaticMarkup(createElement(HomeLanding));
+const worker = createWorker(routes, homeHtml);
 
 const FILES: Record<string, string> = {
   '/robots.txt': 'text/plain; charset=utf-8',
@@ -196,19 +200,23 @@ describe('served head', () => {
     expect(body.match(/<meta name="twitter:description"/g)).toHaveLength(1);
   });
 
-  it('hides the prerender in JS browsers but keeps it for crawlers', async () => {
-    const { body } = await get('/');
-    expect(body).toContain('<style id="seo-prerender-hide">');
+  it('serves the home text visible, as the app keeps drawing it', async () => {
+    const { body } = await get('/?code=abc');
+    expect(body).toContain(`<div id="root">${homeHtml}</div>`);
+    expect(body).not.toContain('seo-prerender-hide');
+    expect(body).not.toContain('display:none');
+  });
+
+  it('hides the other prerenders in JS browsers but keeps them for crawlers', async () => {
+    const { body } = await get('/browse');
     expect(body).toContain('#syra-intro{display:none!important}');
     expect(body).toContain(
       '<noscript><style>#syra-intro{display:flex!important}</style></noscript>',
     );
     // Style must appear before <body (in <head>).
-    const headIdx = body.indexOf('<head>');
     const styleIdx = body.indexOf('<style id="seo-prerender-hide">');
-    const bodyIdx = body.indexOf('<body');
-    expect(styleIdx).toBeGreaterThan(headIdx);
-    expect(styleIdx).toBeLessThan(bodyIdx);
+    expect(styleIdx).toBeGreaterThan(body.indexOf('<head>'));
+    expect(styleIdx).toBeLessThan(body.indexOf('<body'));
   });
 });
 
@@ -225,7 +233,7 @@ describe('served text', () => {
     const text = introText(body);
     expect(text).toContain(landing.heading);
     expect(text.split(/\s+/).length).toBeGreaterThan(20);
-    expect(body).toContain('data-seo-prerender');
+    expect(body).toContain('id="syra-intro"');
     expect(body).not.toContain('content="noindex"');
   });
 
