@@ -18,6 +18,10 @@ export const MAKER = { prefix: 'Syra is made by ', name: 'Oxy', href: 'https://o
 
 export const FOOTER_LINKS = [
   { label: 'Privacy', href: 'https://oxy.so/transparency/legal/privacy/' },
+  {
+    label: 'Consumer Health Data Privacy',
+    href: 'https://oxy.so/transparency/legal/health-privacy/',
+  },
   { label: 'Terms', href: 'https://oxy.so/transparency/legal/terms/' },
   { label: 'Source code', href: SOURCE_URL },
 ];
