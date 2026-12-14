@@ -2,8 +2,9 @@
  * Turns the exported SPA shell (`public/index.html`) into the HTML of one URL.
  * The shell holds two markers, filled here for every page the site serves.
  */
+import { SYRA_DEFINITION } from './home';
 import { PAGES, sitemapPages, type Landing, type PageMeta, type PageSection } from './pages';
-import { canonicalUrl, SITE_ORIGIN } from './site';
+import { canonicalUrl, FOOTER_LINKS, MAKER, SITE_ORIGIN, SOURCE_URL } from './site';
 
 export const HEAD_MARKER = '<!--syra:head-->';
 export const ROOT_MARKER = '<!--syra:root-->';
@@ -20,25 +21,56 @@ const escapeHtml = (value: string) =>
 const managedMeta = (attribute: 'name' | 'property', key: string, content: string) =>
   `<meta ${attribute}="${key}" content="${escapeHtml(content)}" data-rh="true" />`;
 
+/** Oxy's node, identical on every Oxy product; products point at it by `@id` only. */
+const OXY_ID = 'https://oxy.so/#organization';
+
 function structuredData(): string {
-  const organization = `${SITE_ORIGIN}/#organization`;
+  const oxy = { '@id': OXY_ID };
+  const syra = { '@id': `${SITE_ORIGIN}/#organization` };
+  const url = canonicalUrl('/');
   const graph = {
     '@context': 'https://schema.org',
     '@graph': [
       {
         '@type': 'Organization',
-        '@id': organization,
+        ...oxy,
+        name: 'Oxy',
+        legalName: 'Oxy Platforms, Inc.',
+        url: 'https://oxy.so/',
+      },
+      {
+        '@type': ['Organization', 'Brand'],
+        ...syra,
         name: SITE_NAME,
-        url: canonicalUrl('/'),
-        logo: `${SITE_ORIGIN}/icons/icon-512.png`,
+        alternateName: `${SITE_NAME} by Oxy`,
+        url,
+        logo: {
+          '@type': 'ImageObject',
+          url: `${SITE_ORIGIN}/icons/icon-512.png`,
+          width: 512,
+          height: 512,
+        },
+        description: SYRA_DEFINITION,
+        parentOrganization: oxy,
+        sameAs: [SOURCE_URL, 'https://oxy.so/apps/syra/'],
       },
       {
         '@type': 'WebSite',
         '@id': `${SITE_ORIGIN}/#website`,
         name: SITE_NAME,
-        url: canonicalUrl('/'),
-        description: PAGES['/'].description,
-        publisher: { '@id': organization },
+        url,
+        inLanguage: 'en',
+        publisher: syra,
+      },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${SITE_ORIGIN}/#app`,
+        name: SITE_NAME,
+        url,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: 'Web',
+        publisher: oxy,
+        brand: syra,
       },
     ],
   };
@@ -72,6 +104,9 @@ function headTags(page: PageMeta, pathname: string | null): string {
     .join('\n    ');
 }
 
+const anchor = (href: string, label: string) =>
+  `<a href="${escapeHtml(href)}" style="color:inherit">${escapeHtml(label)}</a>`;
+
 /** The other sitemap pages and the two sites the copy names. */
 const links = (pathname: string) =>
   [
@@ -81,11 +116,15 @@ const links = (pathname: string) =>
     ['https://studio.syra.fm/', 'Syra Studio'],
     ['https://www.npmjs.com/package/@syra.fm/sdk', '@syra.fm/sdk'],
   ]
-    .map(
-      ([href = '', label = '']) =>
-        `<a href="${escapeHtml(href)}" style="color:inherit">${escapeHtml(label)}</a>`,
-    )
+    .map(([href = '', label = '']) => anchor(href, label))
     .join(' ');
+
+/** The home page's footer: who makes Syra, the legal pages and the code. */
+const footer = () =>
+  `<footer style="margin:0 auto;width:100%;max-width:640px;padding-top:24px;display:flex;flex-wrap:wrap;gap:16px;opacity:.8">` +
+  `<span>${escapeHtml(MAKER.prefix)}${anchor(MAKER.href, MAKER.name)}.</span>` +
+  FOOTER_LINKS.map(({ href, label }) => anchor(href, label)).join(' ') +
+  `</footer>`;
 
 const section = ({ heading, paragraphs }: PageSection) =>
   [
@@ -100,12 +139,14 @@ const section = ({ heading, paragraphs }: PageSection) =>
  * Hidden by `#seo-prerender-hide` in JS browsers; visible in noscript/crawler.
  */
 const intro = (landing: Landing, pathname: string) =>
-  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
+  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;flex-direction:column;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
   `<main style="margin:auto;max-width:640px">` +
   `<h1 style="margin:0;font-size:32px;line-height:1.2">${escapeHtml(landing.heading)}</h1>` +
   landing.sections.map(section).join('') +
   `<nav style="display:flex;flex-wrap:wrap;gap:16px;margin-top:24px">${links(pathname)}</nav>` +
-  `</main></div>`;
+  `</main>` +
+  (pathname === '/' ? footer() : '') +
+  `</div>`;
 
 export function renderDocument(shell: string, page: PageMeta, pathname: string | null): string {
   const path = pathname === null ? null : new URL(canonicalUrl(pathname)).pathname;
