@@ -20,9 +20,14 @@
  *      leaves nothing to compare against.
  *   2. Every tracked Dockerfile reference to `oven/bun` (`FROM oven/bun:<tag>`,
  *      `COPY --from=oven/bun:<tag>`, the `ARG BUN_VERSION=` default a tag
- *      interpolates) names that version. An untagged image (`latest`), a
- *      floating tag (`alpine`, `1.4`) or a variable with no default all fail,
- *      because none of them name a version.
+ *      interpolates) names that version, or trails it by patch releases on the
+ *      same minor line: a production image keeps its own digest-pinned bun,
+ *      because moving it is a deploy change (a new digest and a re-review of
+ *      reviewed-images.json; oxy docs/engineering/standards.md). A trailing
+ *      image is reported as a warning that names it; a newer image, another
+ *      minor line, an untagged image (`latest`), a floating tag (`alpine`,
+ *      `1.4`) or a variable with no default all fail. The image smoke job's
+ *      frozen install on that bun proves the lockfile still reads the same.
  *   3. Every workflow `oven-sh/setup-bun` step says which bun to install:
  *      `bun-version-file: package.json`, or a literal `bun-version` equal to
  *      the pin (for a step that runs before any checkout). A step with neither
@@ -134,9 +139,18 @@ export function workflowBunPins(contents) {
   return { pins, unpinned };
 }
 
+/** True when `version` is `pinned`'s minor line at an older patch. */
+export function trailsByPatch(version, pinned) {
+  if (!SEMVER.test(version) || !SEMVER.test(pinned)) return false;
+  const [major, minor, patch] = version.split('.').map(Number);
+  const [pinnedMajor, pinnedMinor, pinnedPatch] = pinned.split('.').map(Number);
+  return major === pinnedMajor && minor === pinnedMinor && patch < pinnedPatch;
+}
+
 export function checkBunPin({ root } = {}) {
   const repositoryRoot = root ?? resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const failures = [];
+  const trailing = [];
 
   const packageManager = String(
     JSON.parse(readFileSync(resolve(repositoryRoot, 'package.json'), 'utf8')).packageManager ?? '',
@@ -159,7 +173,12 @@ export function checkBunPin({ root } = {}) {
       readFileSync(resolve(repositoryRoot, path), 'utf8'),
     )) {
       imageReferences += 1;
-      if (version !== pinned || !SEMVER.test(version)) {
+      if (trailsByPatch(version, pinned)) {
+        trailing.push(
+          `${path}: \`${instruction}\` runs bun ${tag ?? version}, trailing package.json's bun@${pinned} ` +
+            '(a production image moves in a deploy change).',
+        );
+      } else if (version !== pinned || !SEMVER.test(version)) {
         failures.push(
           `${path}: \`${instruction}\` runs bun ${tag ?? version}, but package.json pins bun@${pinned}. ` +
             'The image must run the bun that wrote bun.lock and that CI tests with.',
@@ -189,7 +208,7 @@ export function checkBunPin({ root } = {}) {
     }
   }
 
-  return { pinned, imageReferences, failures };
+  return { pinned, imageReferences, failures, trailing };
 }
 
 if (import.meta.main) {
@@ -200,12 +219,14 @@ if (import.meta.main) {
     console.error(`::error::${error.message}`);
     process.exit(1);
   }
+  for (const warning of result.trailing) console.warn(`::warning::${warning}`);
   if (result.failures.length > 0) {
     for (const failure of result.failures) console.error(`::error::${failure}`);
     process.exit(1);
   }
   console.log(
     `bun pin is sound: package.json pins bun@${result.pinned}, and all ${result.imageReferences} ` +
-      'oven/bun image reference(s) and every workflow setup-bun step use it.',
+      'oven/bun image reference(s) and every workflow setup-bun step use it' +
+      (result.trailing.length > 0 ? ' (or trail it by a patch on the same minor).' : '.'),
   );
 }

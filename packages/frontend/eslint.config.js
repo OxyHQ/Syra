@@ -1,5 +1,5 @@
 /**
- * MINIMAL ESLint config. Biome (`biome.json` at the repository root) formats and
+ * MINIMAL ESLint config. Biome (`biome.jsonc` at the repository root) formats and
  * lints everything; this file holds only the rules Biome has no equivalent for,
  * and `expo lint` (`bun run lint`) runs it.
  *
@@ -15,7 +15,7 @@
  *    `useHookAtTopLevel` and `useExhaustiveDependencies` run them.
  *
  * Every other rule eslint-config-expo enforced either has a Biome equivalent
- * (configured in `biome.json`) or is covered by `tsc`.
+ * (configured in `biome.jsonc`) or is covered by `tsc`.
  */
 const { defineConfig } = require('eslint/config');
 const tsParser = require('@typescript-eslint/parser');

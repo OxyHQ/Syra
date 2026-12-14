@@ -119,15 +119,29 @@ expectFailure(
 // --- the image ---------------------------------------------------------------
 
 expectFailure(
-  'packageManager moved without the image fails',
-  { 'package.json': pkg('bun@1.4.4') },
-  /oven\/bun:1\.4\.3-alpine.*pins bun@1\.4\.4/,
+  'packageManager moved to another minor without the image fails',
+  { 'package.json': pkg('bun@1.5.0') },
+  /oven\/bun:1\.4\.3-alpine.*pins bun@1\.5\.0/,
 );
 expectFailure(
-  'a COPY --from at another bun fails',
-  { 'packages/backend/Dockerfile': copyImage('1.4.2-alpine') },
-  /runs bun 1\.4\.2-alpine/,
+  'an image newer than packageManager fails',
+  { 'packages/backend/Dockerfile': copyImage('1.4.4-alpine') },
+  /runs bun 1\.4\.4-alpine/,
 );
+// A production image may trail by patch releases on the same minor line (moving
+// it is a deploy change): it passes, and the gate names it as a warning.
+{
+  const { result, error } = runAgainst({ 'package.json': pkg('bun@1.4.5') });
+  report(
+    'an image trailing packageManager by a patch on the same minor passes, with a warning',
+    !error &&
+      result?.failures.length === 0 &&
+      result.trailing.some((w) =>
+        /runs bun 1\.4\.3-alpine, trailing package\.json's bun@1\.4\.5/.test(w),
+      ),
+    error ? error.message : JSON.stringify(result),
+  );
+}
 expectFailure(
   'a FROM stage at another bun fails',
   { 'packages/backend/Dockerfile': `${copyImage()}FROM oven/bun:1.3.14-alpine AS runner\n` },
@@ -156,7 +170,7 @@ expectFailure(
 expectFailure(
   'an ARG BUN_VERSION default at another bun fails',
   {
-    'packages/backend/Dockerfile': `ARG BUN_VERSION=1.4.2\nFROM oven/bun:${DOCKER_BUN_VERSION}-alpine\n`,
+    'packages/backend/Dockerfile': `ARG BUN_VERSION=1.3.2\nFROM oven/bun:${DOCKER_BUN_VERSION}-alpine\n`,
   },
   /pins bun@1\.4\.3/,
 );
@@ -172,7 +186,7 @@ expectFailure(
 );
 expectFailure(
   'a mismatched image in a SECOND Dockerfile is found',
-  { 'packages/worker/Dockerfile.worker': 'FROM oven/bun:1.4.1-slim\n' },
+  { 'packages/worker/Dockerfile.worker': 'FROM oven/bun:1.3.1-slim\n' },
   /packages\/worker\/Dockerfile\.worker/,
 );
 expectPass('a commented-out FROM at another bun is not a stage', {
