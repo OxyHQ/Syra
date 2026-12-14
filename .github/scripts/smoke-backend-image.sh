@@ -63,9 +63,18 @@ expect_failure() {
 }
 
 # ── The runtime is the pinned Bun ─────────────────────────────────────────────
+# Equal to packageManager, or trailing it by patch releases on the same minor
+# line (a production image moves in a deploy change; scripts/check-bun-pin.mjs
+# holds the same rule for the Dockerfile's tag). A newer bun or another minor
+# line fails.
 version=$(docker run --rm "$IMAGE" bun --version)
-[ "$version" = "$EXPECTED_BUN_VERSION" ] || fail "image bun is $version, packageManager pins $EXPECTED_BUN_VERSION"
-echo "ok: image bun $version"
+if [ "$version" = "$EXPECTED_BUN_VERSION" ]; then
+  echo "ok: image bun $version"
+elif [ "${version%.*}" = "${EXPECTED_BUN_VERSION%.*}" ] && [ "${version##*.}" -lt "${EXPECTED_BUN_VERSION##*.}" ]; then
+  echo "::warning::image bun is $version, trailing packageManager's $EXPECTED_BUN_VERSION (a production image moves in a deploy change)"
+else
+  fail "image bun is $version, packageManager pins $EXPECTED_BUN_VERSION"
+fi
 
 # ── 1. Failed boots exit non-zero ─────────────────────────────────────────────
 # NODE_ENV=production comes from the image; without STREAM_KEY_BASE_URL
