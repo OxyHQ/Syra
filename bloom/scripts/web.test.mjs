@@ -22,6 +22,7 @@ test('home exposes one canonical address and the same text before hydration', as
   expect(html.match(/rel="canonical"/g)).toHaveLength(1);
   expect(html).toContain('href="https://syra.fm/"');
   expect(html).toContain('application/ld+json');
+  expect(html.match(/property="og:image"/g)).toHaveLength(1);
 });
 test('shared deep links exclude playback time from canonical metadata', async () => {
   const { status, html } = await visit('/track/example?t=70');
@@ -37,4 +38,19 @@ test('private routes stay out of search and missing pages return 404', async () 
   const missing = await visit('/does-not-exist');
   expect(missing.status).toBe(404);
   expect(missing.html).toContain('noindex');
+});
+
+test('both sites ship Android app links and Studio starts private', async () => {
+  for (const [app, id] of [
+    ['listener', 'fm.syra.app'],
+    ['studio', 'fm.syra.studio'],
+  ]) {
+    const web = resolve(import.meta.dir, '..', app, '.bloom/dist/web');
+    const links = await Bun.file(resolve(web, '.well-known/assetlinks.json')).json();
+    expect(links.some((link) => link.target.package_name === id)).toBe(true);
+    if (app === 'studio')
+      expect(await Bun.file(resolve(web, 'index.html')).text()).toContain(
+        'name="robots" content="noindex"',
+      );
+  }
 });

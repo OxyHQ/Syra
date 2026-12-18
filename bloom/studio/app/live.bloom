@@ -1,27 +1,9 @@
-import OxyHost
 import SyraKit
-import Routes
 
 struct LiveScreen: View {
-  @State private var result: JSONValue? = none
-  @State private var failed = false
-
   var body: some View {
-    CreatorPage(title: "Live") {
-      VStack(alignment: .leading, spacing: .md) {
-        if let data = result {
-          ForEach(collection(data, kind: .room, api: studio.base)) { room in MediaLabel(item: room) }
-          if collection(data, kind: .room, api: studio.base).isEmpty { EmptyState("No live rooms") }
-        }
-        if failed { Text("Could not load Live.").liveRegion(.polite) }
-        else if result == none { ProgressView() }
-      }
-    }
-    .task(id: studio.account.isSignedIn) {
-      guard studio.account.isSignedIn else { return }
-      do {
-        result = payload(try await studio.client().get("rooms", as: JSONValue.self, query: ["status": "live"]))
-      } catch { failed = true }
+    CreatorPage(title: String(localized: "syra.live.title", defaultValue: "Live")) {
+      Rooms(session: studio)
     }
   }
 }

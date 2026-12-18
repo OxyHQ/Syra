@@ -4,7 +4,15 @@ struct GenerateEpisodeScreen: View {
   let id: String
   var body: some View {
     CreatorPage(title: "Generate episode") {
-      if validKey(id) { CreatorForm(path: "podcasts/\(id)/episodes/generate", action: "Generate episode", kind: "generation") } else { EmptyState("Invalid show") }
+      if validKey(id) {
+        CreatorForm(
+          path: "podcasts/\(id)/episodes/generate",
+          action: "Generate episode",
+          kind: "generation",
+        )
+      } else {
+        EmptyState("Invalid show")
+      }
     }
   }
 }

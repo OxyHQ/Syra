@@ -19,7 +19,10 @@ struct Detail: View {
     document = none
     item = none
     errorText = ""
-    guard validKey(id) else { loading = false; return }
+    guard validKey(id) else {
+      loading = false
+      return
+    }
     do {
       let client = syra.client()
       let data = payload(try await client.get("\(endpoint)/\(id)", as: JSONValue.self))
@@ -27,29 +30,33 @@ struct Detail: View {
       item = media(data[category.rawValue] ?? data, as: category, api: syra.base)
       if syra.account.isSignedIn && category != .episode {
         let library = payload(try await client.get("library", as: JSONValue.self))
-        let field = category == .album ? "savedAlbums" : category == .artist ? "followedArtists" : category == .podcast ? "subscribedPodcasts" : category == .playlist ? "playlists" : "likedTracks"
-        saved = (library[field]?.array ?? []).compactMap { $0.string }.contains(id)
+        let field = category == .album ? "savedAlbums" : category ==
+          .artist ? "followedArtists" : category == .podcast ? "subscribedPodcasts" : category ==
+          .playlist ? "savedPlaylists" : "likedTracks"
+        let ids = library[field]?.array ??
+          (category == .playlist ? library["playlists"]?.array : none) ?? []
+        saved = ids.compactMap { $0.string }.contains(id)
       }
-    } catch {
-      errorText = "Could not load this item."
-    }
+    } catch { errorText = "Could not load this item." }
     loading = false
   }
 
   func toggleSave() async {
-    guard syra.account.isSignedIn else { syra.account.openSignIn(); return }
+    guard syra.account.isSignedIn else {
+      syra.account.openSignIn()
+      return
+    }
     guard !busy, validKey(id) else { return }
     busy = true
-    let verb = category == .track ? "like" : category == .artist ? "follow" : category == .podcast ? "subscribe" : "save"
+    let verb = category == .track ? "like" : category == .artist ? "follow" : category ==
+      .podcast ? "subscribe" : "save"
     let action = saved ? "un\(verb)" : verb
     let prefix = category == .podcast ? "" : "library/"
     do {
       _ = try await syra.client().send(.post, "\(prefix)\(category.rawValue)s/\(id)/\(action)")
       saved = !saved
       errorText = ""
-    } catch {
-      errorText = "Could not update your library."
-    }
+    } catch { errorText = "Could not update your library." }
     busy = false
   }
 
@@ -59,7 +66,12 @@ struct Detail: View {
         ProgressView().label(String.common(.loading))
       } else if let entry = item, let data = document {
         if let image = entry.artwork {
-          Image(image).contentFit(.cover).frame(width: artSize, height: artSize).corner(.lg).clipped().accessibilityHidden(true)
+          Image(image)
+          .contentFit(.cover)
+          .frame(width: artSize, height: artSize)
+          .corner(.lg)
+          .clipped()
+          .accessibilityHidden(true)
         }
         if let artist = entry.artistId {
           Button(entry.byline).style(.plain).onPress { push(href: "/p/\(percentEncoded(artist))") }
@@ -68,33 +80,64 @@ struct Detail: View {
         }
         HStack(spacing: .md) {
           if entry.stream != none {
-            Button("Play").onPress { task { await Playback.shared.play([entry], at: 0, start: start) } }
+            Button(String(localized: "syra.listener.play", defaultValue: "Play"))
+            .onPress {
+              task {
+                await Playback.shared.play(
+                  [entry],
+                  at: 0,
+                  start: category == .episode ? resumePosition(data) : start,
+                )
+              }
+            }
           }
           if category != .episode {
-            Button(saved ? "Remove from library" : "Save to library").style(.subtle).disabled(busy)
+            Button(saved ? "Remove from library" : "Save to library")
+            .style(.subtle)
+            .disabled(busy)
             .onPress { task { await toggleSave() } }
           }
         }
         if !errorText.isEmpty { Text(errorText).liveRegion(.polite) }
+        if entry.generated { Text("AI-generated episode").font(.headline) }
         if !entry.description.isEmpty { Text(entry.description) }
         if category == .artist {
           if let music = data["music"] {
             TrackList(items: collection(music, kind: .track, api: syra.base))
             TrackList(items: collection(music, kind: .album, api: syra.base))
           }
-          if let shows = data["appearsIn"] { TrackList(items: collection(shows, kind: .podcast, api: syra.base)) }
+          if let shows = data["appearsIn"] {
+            TrackList(items: collection(shows, kind: .podcast, api: syra.base))
+          }
         } else if category == .album || category == .playlist {
-          Shelf(title: "Tracks", path: "\(endpoint)/\(id)/tracks", kind: .track)
+          Shelf(
+            title: String(localized: "syra.common.tracks", defaultValue: "Tracks"),
+            path: "\(endpoint)/\(id)/tracks",
+            kind: .track,
+          )
         } else if category == .podcast {
           TrackList(items: collection(data, kind: .episode, api: syra.base))
         } else if category == .track {
-          Button("Report copyright infringement").style(.plain).onPress { push(href: "/copyright/report?trackId=\(percentEncoded(id))") }
+          Button(
+            String(
+              localized: "syra.copyright.title",
+              defaultValue: "Report copyright infringement",
+            ),
+          )
+          .style(.plain)
+          .onPress { push(href: "/copyright/report?trackId=\(percentEncoded(id))") }
         }
-        if category == .track || category == .album || category == .artist || category == .playlist {
-          Button("Start radio").style(.subtle).onPress { push(href: "/radio/\(category.rawValue)/\(percentEncoded(id))") }
+        if category == .track ||
+          category == .album ||
+          category == .artist ||
+          category == .playlist {
+          Button("Start radio")
+          .style(.subtle)
+          .onPress { push(href: "/radio/\(category.rawValue)/\(percentEncoded(id))") }
         }
       } else {
-        EmptyState("Unavailable").description(errorText)
+        EmptyState("Unavailable")
+        .description(errorText)
         .action(Button(String.common(.retry)).onPress { task { await load() } })
       }
     }

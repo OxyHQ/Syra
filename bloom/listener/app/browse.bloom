@@ -2,10 +2,22 @@ import SyraKit
 
 struct BrowseScreen: View {
   var body: some View {
-    Page(title: "Browse") {
-      Shelf(title: "Tracks", path: "tracks", kind: .track)
-      Shelf(title: "Albums", path: "albums", kind: .album)
-      Shelf(title: "Artists", path: "artists", kind: .artist)
+    Page(title: String(localized: "syra.search.browse", defaultValue: "Browse")) {
+      Shelf(
+        title: String(localized: "syra.common.tracks", defaultValue: "Tracks"),
+        path: "tracks",
+        kind: .track,
+      )
+      Shelf(
+        title: String(localized: "syra.common.albums", defaultValue: "Albums"),
+        path: "albums",
+        kind: .album,
+      )
+      Shelf(
+        title: String(localized: "syra.common.artists", defaultValue: "Artists"),
+        path: "artists",
+        kind: .artist,
+      )
     }
   }
 }

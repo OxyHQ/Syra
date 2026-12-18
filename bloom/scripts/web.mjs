@@ -31,21 +31,26 @@ for (const [name, app] of [
   }
 }
 const original = readFileSync(html, 'utf8');
+const social = readFileSync(join(frontend, 'public/index.html'), 'utf8')
+  .match(/<meta (?:property="og:image|name="twitter:image)[^>]*>/g)
+  ?.join('\n');
+if (!social) throw new Error('Missing Syra social card');
 const shell = original.includes(HEAD_MARKER)
   ? original
   : original
       .replace(/<link rel="canonical"[^>]*>/g, '')
       .replace(
-        /<meta (?:property="og:(?:type|title|url)"|name="twitter:(?:title|card)")[^>]*>/g,
+        /<meta (?:property="og:(?:type|title|url|image)"|name="twitter:(?:title|card|image)")[^>]*>/g,
         '',
       )
-      .replace('</head>', `${HEAD_MARKER}</head>`)
+      .replace('</head>', `${HEAD_MARKER}${social}</head>`)
       .replace(
         '<div id="root"></div>',
         `<div data-bloom-origin-frame>${ROOT_MARKER}</div><div id="root"></div>`,
       );
 writeFileSync(html, shell);
 for (const file of [
+  '.well-known',
   'llms.txt',
   'icons',
   'apple-touch-icon.png',
@@ -61,3 +66,18 @@ const seo = Bun.spawnSync(['bun', join(frontend, 'scripts/write-web-seo.mjs'), d
   stderr: 'inherit',
 });
 if (!seo.success) process.exit(1);
+
+const studio = resolve(import.meta.dir, '../studio/.bloom/dist/web');
+for (const file of ['.well-known', '_redirects', '_routes.json']) {
+  cpSync(resolve(import.meta.dir, '../../packages/studio/public', file), join(studio, file), {
+    recursive: true,
+  });
+}
+const studioPage = join(studio, 'index.html');
+const source = readFileSync(studioPage, 'utf8');
+if (!source.includes('name="robots"')) {
+  writeFileSync(
+    studioPage,
+    source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
+  );
+}

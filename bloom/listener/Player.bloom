@@ -15,8 +15,42 @@ final class Playback {
   var notice = ""
   var resolving = false
   private var attempt = 0
+  @ObservationIgnored private var lastSave = 0.0
+  @ObservationIgnored private var recorded = false
 
-  var current: Media? { index >= 0 && index < items.count ? items[index] : none }
+  /// Capture the client and playhead together. An account switch discards pending
+  /// requests and never writes the outgoing position under the next identity.
+  func save(completed: Bool = false) {
+    guard syra.account.isSignedIn, let item = current, item.kind ==
+      .episode, let active = player, active.currentTime > 0.0 else { return }
+    let client = syra.client()
+    let seconds = active.currentTime
+    let duration = active.duration > 0.0 ? active.duration : item.duration
+    lastSave = seconds
+    var info = [
+      "positionSec": Double.encode(seconds),
+      "completed": Bool.encode(completed || (duration > 0.0 && seconds >= duration - 30.0)),
+    ]
+    if duration > 0.0 { info["durationSec"] = Double.encode(duration) }
+    let body = jsonObject(info)
+    task { _ = try? await client.send(.put, "episodes/\(item.id)/progress", json: body) }
+  }
+
+  func tick(_ id: String, seconds: Double) {
+    guard let item = current, item.id == id, player?.isPlaying ==
+      true, syra.account.isSignedIn else { return }
+    if item.kind == .episode && (seconds - lastSave >= 12.0 || lastSave > seconds + 12.0) { save() }
+    if item.kind == .track && seconds > 0.0 && !recorded {
+      recorded = true
+      let client = syra.client()
+      let body = jsonObject(["trackId": String.encode(id)])
+      task { _ = try? await client.send(.post, "library/recently-played", json: body) }
+    }
+  }
+
+  var current: Media? {
+    index >= 0 && index < items.count ? items[index] : none
+  }
 
   func reset() {
     attempt += 1
@@ -53,19 +87,25 @@ final class Playback {
       }
       guard requested == attempt, owner == AccountScope.shared.key else { return }
       resolving = false
-      guard !address.isEmpty, let source = URL.resolve(address, against: syra.base),
-        source.scheme == "https" || (source.scheme == "http" && source.host == "localhost") else {
+      guard !address.isEmpty, let source = URL.resolve(
+        address,
+        against: syra.base,
+      ), source.scheme == "https" || (source.scheme == "http" && source.host == "localhost") else {
         notice = "Invalid audio address"
         return
       }
+      if player?.isPlaying == true { save() }
       player?.pause()
       player?.keepAlive(false)
+      LiveSession.shared.leave()
       let next = VideoPlayer(url: source)
       items = list
       index = position
       player = next
       next.keepAlive(true)
-      if start > 0.0 { next.seek(to: start) }
+      recorded = false
+      lastSave = start > 0.0 ? start : item.resume
+      if lastSave > 0.0 { next.seek(to: lastSave) }
       next.play()
     } catch {
       if requested == attempt && owner == AccountScope.shared.key {
@@ -81,7 +121,12 @@ final class Playback {
   }
 
   func toggle() {
-    if player?.isPlaying == true { player?.pause() } else { player?.play() }
+    if player?.isPlaying == true {
+      save()
+      player?.pause()
+    } else {
+      player?.play()
+    }
   }
 }
 
@@ -113,22 +158,40 @@ struct PlayerControls: View {
       .controls(.hidden)
       .allowsPictureInPicture(false)
       .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
-      .onEnded { playback.advance(1) }
+      .onTimeUpdate { seconds in playback.tick(item.id, seconds: seconds) }
+      .onEnded {
+        playback.save(completed: true)
+        playback.advance(1)
+      }
       .frame(height: .none)
       .accessibilityHidden(true)
       HStack(alignment: .center) {
-        Button(Icon(.skipBack)).style(.plain).iconOnly().label("Previous")
+        Button(Icon(.skipBack))
+        .style(.plain)
+        .iconOnly()
+        .label(String(localized: "syra.common.previous", defaultValue: "Previous"))
         .disabled(playback.index == 0)
         .onPress { playback.advance(-1) }
-        MiniPlayer(title: item.title, subtitle: item.byline, artwork: item.artwork,
-          playing: player.isPlaying, onPlayPause: { playback.toggle() },
+        MiniPlayer(
+          title: item.title,
+          subtitle: item.byline,
+          artwork: item.artwork,
+          playing: player.isPlaying,
+          onPlayPause: { playback.toggle() },
           onNext: playback.index + 1 < playback.items.count ? { playback.advance(1) } : none,
-          onExpand: { push(href: item.path) })
+          onExpand: { push(href: item.path) },
+        )
       }
       if player.duration > 0.0 {
-        Slider(Binding(get: preview ?? player.currentTime, set: { value in preview = value }), "Playback position")
+        Slider(
+          Binding(get: preview ?? player.currentTime, set: { value in preview = value }),
+          "Playback position",
+        )
         .bounds(0.0, player.duration)
-        .onCommit { value in preview = none; player.seek(to: value) }
+        .onCommit { value in
+          preview = none
+          player.seek(to: value)
+        }
       }
     }
   }

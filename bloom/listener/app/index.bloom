@@ -5,14 +5,46 @@ struct HomeScreen: View {
   var body: some View {
     Page(title: "Syra") {
       HStack(spacing: .sm) {
-        Button("Podcasts").style(.subtle).onPress { push(href: "/podcasts") }
-        Button("Live").style(.subtle).onPress { push(href: "/live") }
-        Button("Settings").style(.subtle).onPress { push(href: "/settings") }
+        Button(String(localized: "syra.common.podcasts", defaultValue: "Podcasts"))
+        .style(.subtle)
+        .onPress { push(href: "/podcasts") }
+        Button(String(localized: "syra.live.title", defaultValue: "Live"))
+        .style(.subtle)
+        .onPress { push(href: "/live") }
+        Button(String(localized: "syra.settings.title", defaultValue: "Settings"))
+        .style(.subtle)
+        .onPress { push(href: "/settings") }
       }
-      Shelf(title: "Popular tracks", path: "browse/popular/tracks", kind: .track, query: ["limit": "8"])
-      Shelf(title: "Popular albums", path: "browse/popular/albums", kind: .album, query: ["limit": "6"])
-      Shelf(title: "Popular artists", path: "browse/popular/artists", kind: .artist, query: ["limit": "6"])
-      Shelf(title: "Podcasts", path: "podcasts", kind: .podcast, query: ["limit": "6"])
+      Shelf(
+        title: String(localized: "syra.common.popularTracks", defaultValue: "Popular tracks"),
+        path: "browse/popular/tracks",
+        kind: .track,
+        query: ["limit": "8"],
+      )
+      Shelf(
+        title: String(
+          localized: "syra.home.sections.popularAlbums",
+          defaultValue: "Popular albums",
+        ),
+        path: "browse/popular/albums",
+        kind: .album,
+        query: ["limit": "6"],
+      )
+      Shelf(
+        title: String(
+          localized: "syra.home.sections.popularArtists",
+          defaultValue: "Popular artists",
+        ),
+        path: "browse/popular/artists",
+        kind: .artist,
+        query: ["limit": "6"],
+      )
+      Shelf(
+        title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+        path: "podcasts",
+        kind: .podcast,
+        query: ["limit": "6"],
+      )
       HomeAbout()
     }
   }

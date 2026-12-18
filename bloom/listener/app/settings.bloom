@@ -3,14 +3,22 @@ import Routes
 
 struct SettingsScreen: View {
   var body: some View {
-    Page(title: "Settings") {
+    Page(title: String(localized: "syra.settings.title", defaultValue: "Settings")) {
       if syra.account.isSignedIn {
-        Button("Manage account").onPress { syra.account.openMenu() }
-        Button("Sign out").style(.subtle).onPress { task { await syra.account.signOut() } }
+        Button(String(localized: "syra.settings.account.manage", defaultValue: "Manage account"))
+        .onPress { syra.account.openMenu() }
+        Button(String(localized: "syra.settings.logOut", defaultValue: "Sign out"))
+        .style(.subtle)
+        .onPress { task { await syra.account.signOut() } }
       } else {
-        Button("Sign in").onPress { syra.account.openSignIn() }
+        Button(String(localized: "syra.common.signIn", defaultValue: "Sign in"))
+        .onPress { syra.account.openSignIn() }
       }
-      Button("Report copyright infringement").style(.plain).onPress { push(href: "/copyright/report") }
+      Button(
+        String(localized: "syra.copyright.title", defaultValue: "Report copyright infringement"),
+      )
+      .style(.plain)
+      .onPress { push(href: "/copyright/report") }
     }
   }
 }

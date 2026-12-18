@@ -8,13 +8,20 @@ struct Covers: View {
 
   var body: some View {
     HStack(alignment: .start, spacing: .md) {
-      ForEach(items) { item in
+      ForEach(items) {
+        item in
         VStack(alignment: .leading, spacing: .sm) {
           MediaCard(label: item.title, onPress: { push(href: item.path) }) {
             if let image = item.artwork {
-              Image(image).contentFit(.cover).frame(width: width, height: width).accessibilityHidden(true)
+              Image(image)
+              .contentFit(.cover)
+              .frame(width: width, height: width)
+              .accessibilityHidden(true)
             } else {
-              Icon(.music2).foreground(.muted).frame(width: width, height: width).background(.surface)
+              Icon(.music2)
+              .foreground(.muted)
+              .frame(width: width, height: width)
+              .background(.surface)
             }
           }
           Text(item.title).font(.headline).lines(1)

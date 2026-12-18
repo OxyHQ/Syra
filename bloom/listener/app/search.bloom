@@ -8,30 +8,28 @@ struct SearchScreen: View {
   @State private var failed = false
   @State private var submitted = ""
 
-  func search(_ query: String, cancelled: () -> Bool) async {
-    results = none
-    failed = false
-    loading = !query.isEmpty
-    if query.isEmpty { return }
-    do {
-      let reply = try await syra.client().get("search", as: JSONValue.self, query: ["q": query])
-      if !cancelled() { results = reply }
-    } catch {
-      if !cancelled() { failed = true }
-    }
-    if !cancelled() { loading = false }
-  }
+  @State private var retry = 0
 
   var body: some View {
     Page(title: String.common(.search)) {
       HStack(alignment: .center) {
-        TextField($text, "Music, artists and podcasts").grow().onSubmit { submitted = text.trimmed() }
+        TextField(
+          $text,
+          String(localized: "syra.search.placeholder", defaultValue: "Music, artists and podcasts"),
+        )
+        .grow()
+        .onSubmit { submitted = text.trimmed() }
         Button(String.common(.search)).onPress { submitted = text.trimmed() }
       }
       if loading { ProgressView().label(String.common(.loading)) }
-      if failed { EmptyState("Search failed").action(Button(String.common(.retry)).onPress { task { await search(submitted, cancelled: { false }) } }) }
+      if failed {
+        EmptyState(String(localized: "syra.search.errors.title", defaultValue: "Search failed"))
+        .action(Button(String.common(.retry)).onPress { retry += 1 })
+      }
       if let result = results {
-        if payload(result)["counts"]?["total"]?.int == 0 { EmptyState("No results") }
+        if payload(result)["counts"]?["total"]?.int == 0 {
+          EmptyState(String(localized: "syra.state.no_results", defaultValue: "No results"))
+        }
         TrackList(items: collection(result, kind: .track, api: syra.base))
         TrackList(items: collection(result, kind: .album, api: syra.base))
         TrackList(items: collection(result, kind: .artist, api: syra.base))
@@ -41,7 +39,21 @@ struct SearchScreen: View {
         TrackList(items: collection(result, kind: .user, api: syra.base))
       }
     }
-    .task(id: q ?? "") { text = q ?? ""; submitted = q ?? "" }
-    .task(id: submitted) { await search(submitted, cancelled: { Task.isCancelled }) }
+    .task(id: q ?? "") {
+      text = q ?? ""
+      submitted = q ?? ""
+    }
+    .task(id: "\(retry):\(submitted)") {
+      let query = submitted
+      results = none
+      failed = false
+      loading = !query.isEmpty
+      if query.isEmpty { return }
+      do {
+        let reply = try await syra.client().get("search", as: JSONValue.self, query: ["q": query])
+        if !Task.isCancelled { results = reply }
+      } catch { if !Task.isCancelled { failed = true } }
+      if !Task.isCancelled { loading = false }
+    }
   }
 }

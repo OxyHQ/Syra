@@ -2,8 +2,16 @@ import SyraKit
 
 test("catalog and private files with the same id use different signed streams") {
   let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
-  let track = jsonObject(["id": String.encode("42"), "title": String.encode("Sunrise"), "isAvailable": Bool.encode(true)])
-  let file = jsonObject(["id": String.encode("42"), "title": String.encode("Sunrise"), "kind": String.encode("upload")])
+  let track = jsonObject(
+    [
+      "id": String.encode("42"),
+      "title": String.encode("Sunrise"),
+      "isAvailable": Bool.encode(true),
+    ],
+  )
+  let file = jsonObject(
+    ["id": String.encode("42"), "title": String.encode("Sunrise"), "kind": String.encode("upload")],
+  )
   #expect(media(track, as: .track, api: base)?.stream == "stream/42")
   #expect(media(file, as: .track, api: base)?.stream == "uploads/42/stream")
   #expect(media(track, as: .episode, api: base)?.stream == "podcasts/episodes/42/stream")
@@ -12,9 +20,45 @@ test("catalog and private files with the same id use different signed streams") 
 test("unavailable and copyright-removed tracks never get a play control") {
   let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
   let missing = jsonObject(["id": String.encode("42"), "title": String.encode("Track")])
-  let removed = jsonObject(["id": String.encode("42"), "title": String.encode("Track"), "isAvailable": Bool.encode(true), "copyrightRemoved": Bool.encode(true)])
+  let removed = jsonObject(
+    [
+      "id": String.encode("42"),
+      "title": String.encode("Track"),
+      "isAvailable": Bool.encode(true),
+      "copyrightRemoved": Bool.encode(true),
+    ],
+  )
   #expect(media(missing, as: .track, api: base) == none)
   #expect(media(removed, as: .track, api: base) == none)
+}
+
+test("resume only seeks to unfinished positive episode progress") {
+  #expect(resumePosition(jsonObject(["progressSec": Double.encode(90.0)])) == 90.0)
+  #expect(resumePosition(jsonObject(["progressSec": Double.encode(-1.0)])) == 0.0)
+  #expect(
+    resumePosition(
+      jsonObject(["completed": Bool.encode(true), "progressSec": Double.encode(42.0)]),
+    ) ==
+      0.0,
+  )
+}
+
+test("speaker permissions fail closed and grants require a secure websocket") {
+  #expect(maySpeak("host") && maySpeak("speaker"))
+  #expect(!maySpeak("listener") && !maySpeak("admin"))
+  #expect(liveGrant(jsonObject(["url": String.encode("wss://example.com")])) == none)
+  #expect(
+    liveGrant(
+      jsonObject(["url": String.encode("http://example.com"), "token": String.encode("test")]),
+    ) ==
+      none,
+  )
+  #expect(
+    liveGrant(
+      jsonObject(["url": String.encode("wss://example.com"), "token": String.encode("test")]),
+    ) ==
+      "wss://example.com",
+  )
 }
 
 test("radio has no empty seedId for a user station and rejects malformed deep links") {

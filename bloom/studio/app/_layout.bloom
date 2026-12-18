@@ -9,13 +9,30 @@ let studio = SyraSession(clientId: BuildConfig.clientId, api: BuildConfig.api)
 struct RootLayout: View {
   var body: some View {
     OxyAccountSheet(account: studio.account) {
-      NavigationStack(root: Route.home, tabs: [
-        Tab(route: Route.home, title: "Podcasts", icon: "mic"),
-        Tab(route: Route.music, title: "Music", icon: "music2"),
-        Tab(route: Route.live, title: "Live", icon: "headphone")
-      ]) { route in PerAccount { RouteScreen(route: route) } }
+      VStack(spacing: .none) {
+        NavigationStack(
+          root: Route.home,
+          tabs: [
+            Tab(
+              route: Route.home,
+              title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+              icon: "mic",
+            ),
+            Tab(route: Route.music, title: "Music", icon: "music2"),
+            Tab(
+              route: Route.live,
+              title: String(localized: "syra.live.title", defaultValue: "Live"),
+              icon: "headphone",
+            ),
+          ],
+        ) { route in PerAccount { RouteScreen(route: route) } }
+        .flex("1")
+        RoomBar(session: studio)
+      }
+      .flex("1")
     }
     .colorScope(.dark)
     .task { await studio.account.start() }
+    .onChange(of: AccountScope.shared.key) { LiveSession.shared.leave() }
   }
 }

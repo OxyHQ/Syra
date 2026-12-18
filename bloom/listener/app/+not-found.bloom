@@ -3,6 +3,11 @@ import Routes
 struct NotFound: View {
   let path: [String]
   var body: some View {
-    EmptyState("Page not found").action(Button("Home").onPress { replace(Route.home) })
+    EmptyState(String(localized: "syra.notFound.title", defaultValue: "Page not found"))
+    .action(
+      Button(String(localized: "syra.common.home", defaultValue: "Home")).onPress {
+        replace(Route.home)
+      },
+    )
   }
 }

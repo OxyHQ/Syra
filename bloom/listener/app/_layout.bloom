@@ -10,21 +10,41 @@ struct RootLayout: View {
   var body: some View {
     OxyAccountSheet(account: syra.account) {
       VStack(spacing: .none) {
-        NavigationStack(root: Route.home, tabs: [
-          Tab(route: Route.home, title: "Home", icon: "home"),
-          Tab(route: Route.browse, title: "Browse", icon: "music2"),
-          Tab(route: Route.search(q: none), title: "Search", icon: "search"),
-          Tab(route: Route.library, title: "Library", icon: "playList")
-        ]) { route in
-          PerAccount { RouteScreen(route: route) }
-        }
+        NavigationStack(
+          root: Route.home,
+          tabs: [
+            Tab(
+              route: Route.home,
+              title: String(localized: "syra.common.home", defaultValue: "Home"),
+              icon: "home",
+            ),
+            Tab(
+              route: Route.browse,
+              title: String(localized: "syra.search.browse", defaultValue: "Browse"),
+              icon: "music2",
+            ),
+            Tab(route: Route.search(q: none), title: String.common(.search), icon: "search"),
+            Tab(
+              route: Route.library,
+              title: String(localized: "syra.library.title", defaultValue: "Library"),
+              icon: "playList",
+            ),
+          ],
+        ) { route in PerAccount { RouteScreen(route: route) } }
         .flex("1")
+        RoomBar(session: syra)
         PlayerBar()
       }
       .flex("1")
     }
     .colorScope(.dark)
-    .task { Browser.removeServedFrame(); await syra.account.start() }
-    .onChange(of: AccountScope.shared.key) { Playback.shared.reset() }
+    .task {
+      Browser.removeServedFrame()
+      await syra.account.start()
+    }
+    .onChange(of: AccountScope.shared.key) {
+      Playback.shared.reset()
+      LiveSession.shared.leave()
+    }
   }
 }

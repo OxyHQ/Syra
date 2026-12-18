@@ -15,28 +15,35 @@ public struct AudioUpload: View {
         selected = file
         status = ""
       }
-    } catch {
-      status = "Could not open the file picker."
-    }
+    } catch { status = "Could not open the file picker." }
   }
 
   func upload() async {
-    guard !busy, let file = selected, let size = file.size, size > 0,
-      let mime = file.mimeType, mime.hasPrefix("audio/") else {
+    guard !busy, let file = selected, let size = file.size, size
+      > 0, let mime = file.mimeType, mime.hasPrefix("audio/") else {
       status = "Choose an audio file with a known size and format."
       return
     }
     let name = title.trimmed()
-    if name.isEmpty { status = "Enter a title."; return }
+    if name.isEmpty {
+      status = "Enter a title."
+      return
+    }
     busy = true
     defer { busy = false }
     let client = session.client().timeout(.minutes(10.0))
-    var fields: [String: JSONValue] = ["title": String.encode(name), "fileName": String.encode(file.name)]
+    var fields: [String: JSONValue] = [
+      "title": String.encode(name),
+      "fileName": String.encode(file.name),
+    ]
     let path: String
     do {
       if purpose == "track" {
         let artist = payload(try await client.get("artists/me", as: JSONValue.self))
-        guard let id = artist["id"]?.string else { status = "Create your artist profile first."; return }
+        guard let id = artist["id"]?.string else {
+          status = "Create your artist profile first."
+          return
+        }
         fields["artistId"] = String.encode(id)
         path = "tracks/upload"
       } else if purpose == "episode" && validKey(show) {
@@ -49,33 +56,53 @@ public struct AudioUpload: View {
         return
       }
       status = "Preparing upload…"
-      let response = try await client.send(.post, "audio-uploads", json: jsonObject([
-        "purpose": String.encode(purpose), "mimeType": String.encode(mime), "sizeBytes": Int.encode(size),
-      ]))
+      let response = try await client.send(
+        .post,
+        "audio-uploads",
+        json: jsonObject(
+          [
+            "purpose": String.encode(purpose),
+            "mimeType": String.encode(mime),
+            "sizeBytes": Int.encode(size),
+          ],
+        ),
+      )
       let target = payload(try response.json())
-      guard target["method"]?.string == "PUT", let url = target["url"]?.string, URL.parse(url)?.scheme == "https",
-        let uploadId = target["uploadId"]?.string, (target["maxBytes"]?.int ?? 0) >= size,
-        target["headers"]?["Content-Type"]?.string == mime else { status = "Invalid upload target."; return }
+      guard target["method"]?.string == "PUT", let url = target["url"]?.string, URL.parse(
+        url,
+      )?.scheme ==
+        "https", let uploadId = target["uploadId"]?.string, (target["maxBytes"]?.int ?? 0) >=
+        size, target["headers"]?["Content-Type"]?.string == mime else {
+        status = "Invalid upload target."
+        return
+      }
       status = "Uploading audio…"
-      guard try await sendAudio(file, target, size: size) else { status = "Storage refused this upload."; return }
+      guard try await sendAudio(file, target, size: size) else {
+        status = "Storage refused this upload."
+        return
+      }
       fields["uploadId"] = String.encode(uploadId)
       status = "Processing audio…"
       let completed = try await client.send(.post, path, json: jsonObject(fields))
       let outcome = payload(try completed.json())
-      status = outcome["outcome"]?.string == "blocked" ? "This upload was blocked." : "Upload received."
+      status = outcome["outcome"]?.string ==
+        "blocked" ? "This upload was blocked." : "Upload received."
       selected = none
       file.release()
       title = ""
-    } catch {
-      status = "Upload failed. Check your library before trying again."
-    }
+    } catch { status = "Upload failed. Check your library before trying again." }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: .md) {
       TextField($title, "Title").disabled(busy)
-      Button(selected?.name ?? "Choose audio").style(.subtle).disabled(busy).onPress { task { await choose() } }
-      Button("Upload").disabled(busy || selected == none || title.trimmed().isEmpty).onPress { task { await upload() } }
+      Button(selected?.name ?? "Choose audio")
+      .style(.subtle)
+      .disabled(busy)
+      .onPress { task { await choose() } }
+      Button("Upload")
+      .disabled(busy || selected == none || title.trimmed().isEmpty)
+      .onPress { task { await upload() } }
       if !status.isEmpty { Text(status).liveRegion(.polite) }
     }
     .onDisappear { if !busy { selected?.release() } }

@@ -12,24 +12,44 @@ struct CreatePlaylistScreen: View {
     busy = true
     defer { busy = false }
     do {
-      let response = try await syra.client().send(.post, "playlists", json: jsonObject([
-        "name": String.encode(name.trimmed()), "description": String.encode(details.trimmed()),
-        "visibility": String.encode("private"),
-      ]))
+      let response = try await syra
+        .client()
+        .send(
+          .post,
+          "playlists",
+          json: jsonObject(
+            [
+              "name": String.encode(name.trimmed()),
+              "description": String.encode(details.trimmed()),
+              "visibility": String.encode("private"),
+            ],
+          ),
+        )
       let result = payload(try response.json())
-      guard let id = result["id"]?.string else { failed = true; return }
+      guard let id = result["id"]?.string else {
+        failed = true
+        return
+      }
       replace(href: "/playlist/\(percentEncoded(id))")
     } catch { failed = true }
   }
 
   var body: some View {
-    Page(title: "Create playlist") {
-      AccountGate(session: syra, title: "Create playlist") {
+    Page(title: String(localized: "syra.sidebar.createPlaylist", defaultValue: "Create playlist")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.sidebar.createPlaylist", defaultValue: "Create playlist"),
+      ) {
         VStack(spacing: .md) {
           TextField($name, "Name").maxLength(100)
           TextField($details, "Description").maxLength(500)
-          Button("Create private playlist").disabled(busy || name.trimmed().isEmpty).onPress { task { await create() } }
-          if failed { Text("Could not confirm creation. Check your library before retrying.").liveRegion(.polite) }
+          Button("Create private playlist")
+          .disabled(busy || name.trimmed().isEmpty)
+          .onPress { task { await create() } }
+          if failed {
+            Text("Could not confirm creation. Check your library before retrying.")
+            .liveRegion(.polite)
+          }
         }
       }
     }

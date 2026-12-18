@@ -22,6 +22,7 @@
     "test:bloom": "bun run setup:bloom && bun bloom/scripts/build.mjs test",
     "build:bloom": "bun run setup:bloom && bun run build:sdk && bun bloom/scripts/build.mjs web && bun test bloom/scripts/web.test.mjs",
     "generate:bloom:android": "bun run setup:bloom && bun bloom/scripts/build.mjs android",
+    "smoke:bloom": "bun bloom/toolchain/browser.mjs",
     "check:bloom": "bun run test:bloom && bun run build:bloom && bun run generate:bloom:android",
     "build:frontend": "bun run --filter '@syra/frontend' build",
     "check:bundle-imports": "bun ./scripts/check-frontend-bundle-imports.mjs packages/frontend && bun ./scripts/check-frontend-bundle-imports.mjs packages/studio && bun ./scripts/test-check-frontend-bundle-imports.mjs",

@@ -21,11 +21,20 @@ struct HomeScreen: View {
     CreatorPage(title: "Syra Studio") {
       VStack(alignment: .leading, spacing: .md) {
         Button("New podcast").onPress { push(href: "/podcasts/new") }
-        if loading { ProgressView() }
-        else if failed { EmptyState("Could not load your shows").action(Button(String.common(.retry)).onPress { task { await load() } }) }
-        else if shows.isEmpty { EmptyState("No podcasts yet") }
-        ForEach(shows) { show in
-          Card { MediaLabel(item: show) }.style(.plain).label(show.title).onPress { push(href: show.path) }
+        if loading {
+          ProgressView()
+        } else if failed {
+          EmptyState("Could not load your shows")
+          .action(Button(String.common(.retry)).onPress { task { await load() } })
+        } else if shows.isEmpty {
+          EmptyState("No podcasts yet")
+        }
+        ForEach(shows) {
+          show in
+          Card { MediaLabel(item: show) }
+          .style(.plain)
+          .label(show.title)
+          .onPress { push(href: show.path) }
         }
       }
     }

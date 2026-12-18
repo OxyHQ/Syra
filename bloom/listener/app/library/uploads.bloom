@@ -1,12 +1,19 @@
-import SyraKit
 import Routes
+import SyraKit
 
 struct UploadsScreen: View {
   var body: some View {
-    Page(title: "Your library") {
-      AccountGate(session: syra, title: "Your uploads") {
+    Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"),
+      ) {
         Button("Upload").onPress { push(href: "/upload") }
-        Shelf(title: "Your uploads", path: "uploads", kind: .upload)
+        Shelf(
+          title: String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"),
+          path: "uploads",
+          kind: .upload,
+        )
       }
     }
   }

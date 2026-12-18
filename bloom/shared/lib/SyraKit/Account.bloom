@@ -1,5 +1,5 @@
-import OxyHost
 import OxyAccountSheet
+import OxyHost
 
 public struct AccountGate: View {
   let session: SyraSession
@@ -25,8 +25,15 @@ public struct SyraToolbar: View {
 
   var body: some View {
     HStack(alignment: .center, spacing: .md) {
-      Text(title).font(.title1).lines(1).grow()
-      ProfileButton(account: session.account)
+      Text(title).font(.title1).lines(1).shrink(.normal)
+      Spacer()
+      if session.account.isSignedIn || session.account.phase == OxyAccountPhase.resolving {
+        ProfileButton(account: session.account, expanded: false)
+      } else {
+        Button(String(localized: "syra.common.signIn", defaultValue: "Sign in"))
+        .style(.subtle)
+        .onPress { session.account.openSignIn() }
+      }
     }
     .frame(width: .full)
   }
@@ -39,12 +46,18 @@ public struct MediaLabel: View {
   var body: some View {
     HStack(alignment: .center, spacing: .md) {
       if let image = item.artwork {
-        Image(image).contentFit(.cover).frame(width: artSize, height: artSize).corner(.sm).clipped().accessibilityHidden(true)
+        Image(image)
+        .contentFit(.cover)
+        .frame(width: artSize, height: artSize)
+        .corner(.sm)
+        .clipped()
+        .accessibilityHidden(true)
       } else {
         Icon(.music2).frame(width: artSize, height: artSize).foreground(.muted)
       }
       VStack(alignment: .leading, spacing: .xs) {
         Text(item.title).font(.headline).lines(1)
+        if item.generated { Text("AI-generated episode").font(.caption1) }
         if !item.byline.isEmpty { Text(item.byline).foreground(.muted).lines(1) }
       }
       .shrink(.normal)

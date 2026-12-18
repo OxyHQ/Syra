@@ -12,7 +12,5 @@ public final class SyraSession {
     self.base = URL.parse(api) ?? fatal("Invalid Syra API origin")
   }
 
-  public func client() -> HTTPClient {
-    account.client(HTTPClient(baseURL: base)).scoped()
-  }
+  public func client() -> HTTPClient { account.client(HTTPClient(baseURL: base)).scoped() }
 }

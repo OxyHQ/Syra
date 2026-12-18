@@ -1,5 +1,4 @@
 import { resolve } from 'node:path';
-import './prepare.mjs';
 
 const root = resolve(import.meta.dir, '..');
 const compiler = resolve(root, 'toolchain/node_modules/.bin/bloom');

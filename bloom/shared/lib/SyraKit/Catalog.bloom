@@ -17,6 +17,8 @@ public struct Media: Equatable {
   public let byline: String
   public let artwork: String?
   public let duration: Double
+  public let resume: Double
+  public let generated: Bool
   public let enclosure: String?
   public let description: String
   public let artistId: String?
@@ -24,12 +26,18 @@ public struct Media: Equatable {
   public var path: String {
     let key = percentEncoded(id)
     switch kind {
-    case .artist: return "/p/\(key)"
-    case .podcast: return "/podcasts/\(key)"
-    case .user: return "/u/\(key)"
-    case .upload: return "/library/uploads"
-    case .room: return "/live"
-    default: return "/\(kind.rawValue)/\(key)"
+    case .artist:
+      return "/p/\(key)"
+    case .podcast:
+      return "/podcasts/\(key)"
+    case .user:
+      return "/u/\(key)"
+    case .upload:
+      return "/library/uploads"
+    case .room:
+      return "/live"
+    default:
+      return "/\(kind.rawValue)/\(key)"
     }
   }
 
@@ -37,17 +45,19 @@ public struct Media: Equatable {
   public var stream: String? {
     let key = id
     switch kind {
-    case .track: return "stream/\(key)"
-    case .upload: return "uploads/\(key)/stream"
-    case .episode: return "podcasts/episodes/\(key)/stream"
-    default: return none
+    case .track:
+      return "stream/\(key)"
+    case .upload:
+      return "uploads/\(key)/stream"
+    case .episode:
+      return "podcasts/episodes/\(key)/stream"
+    default:
+      return none
     }
   }
 }
 
-public func payload(_ document: JSONValue) -> JSONValue {
-  document["data"] ?? document
-}
+public func payload(_ document: JSONValue) -> JSONValue { document["data"] ?? document }
 
 public func cover(_ value: String?, api: URL) -> String? {
   guard let source = value, !source.isEmpty else { return none }
@@ -61,19 +71,35 @@ public func cover(_ value: String?, api: URL) -> String? {
 public func media(_ row: JSONValue, as category: Kind, api: URL) -> Media? {
   let kind = category == .track && row["kind"]?.string == "upload" ? Kind.upload : category
   let key = kind == .user ? row["username"]?.string : row["id"]?.string
-  guard let id = key, !id.isEmpty, !id.contains("/"), id != ".", id != ".." else { return none }
-  if kind == .track && (row["isAvailable"]?.bool != true || row["copyrightRemoved"]?.bool == true) { return none }
-  let label = row["title"]?.string ?? row["name"]?.string ?? row["name"]?["displayName"]?.string ?? row["username"]?.string
+  guard let id = key, validKey(id) else { return none }
+  if kind == .track && (row["isAvailable"]?.bool != true || row["copyrightRemoved"]?.bool == true) {
+    return none
+  }
+  let label = row["title"]?.string ??
+    row["name"]?.string ?? row["name"]?["displayName"]?.string ?? row["username"]?.string
   guard let title = label, !title.trimmed().isEmpty else { return none }
-  let subtitle = row["artistName"]?.string ?? row["podcastTitle"]?.string ?? row["author"]?.string ?? row["publisher"]?.string ?? ""
+  let subtitle = row["artistName"]?.string ??
+    row["podcastTitle"]?.string ?? row["author"]?.string ?? row["publisher"]?.string ?? ""
   let image = row["coverArt"]?.string ?? row["image"]?.string ?? row["imageSourceUrl"]?.string
   return Media(
-    id: id, kind: kind, title: title, byline: subtitle, artwork: cover(image, api: api),
+    id: id,
+    kind: kind,
+    title: title,
+    byline: subtitle,
+    artwork: cover(image, api: api),
     duration: row["duration"]?.number ?? 0.0,
-    enclosure: kind == .episode && row["source"]?.string == "rss" ? row["enclosureUrl"]?.string : none,
+    resume: resumePosition(row),
+    generated: row["aiGenerated"]?.bool ?? false,
+    enclosure: kind == .episode &&
+      row["source"]?.string == "rss" ? row["enclosureUrl"]?.string : none,
     description: row["description"]?.string ?? row["bio"]?.string ?? "",
-    artistId: row["artistId"]?.string
+    artistId: row["artistId"]?.string,
   )
+}
+
+public func resumePosition(_ value: JSONValue) -> Double {
+  let seconds = value["progressSec"]?.number ?? 0.0
+  return value["completed"]?.bool == true || seconds < 0.0 ? 0.0 : seconds
 }
 
 public func collection(_ document: JSONValue, kind: Kind, api: URL) -> [Media] {
@@ -81,5 +107,13 @@ public func collection(_ document: JSONValue, kind: Kind, api: URL) -> [Media] {
   let list = body["results"] ?? body
   let key = "\(kind.rawValue)s"
   let items = list.array ?? list[key]?.array ?? list[key]?[key]?.array ?? []
-  return items.compactMap { media($0, as: kind, api: api) }
+  return items.compactMap { row in
+    if kind == .episode, let episode = row["episode"]?.object {
+      var record = episode
+      record["progressSec"] = row["progressSec"]
+      record["completed"] = row["completed"]
+      return media(jsonObject(record), as: kind, api: api)
+    }
+    return media(row, as: kind, api: api)
+  }
 }

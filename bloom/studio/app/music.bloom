@@ -1,6 +1,6 @@
 import OxyHost
-import SyraKit
 import Routes
+import SyraKit
 
 struct MusicScreen: View {
   @State private var result: JSONValue? = none
@@ -17,9 +17,14 @@ struct MusicScreen: View {
             Button("Upload music").onPress { push(href: "/music/upload") }
             Button("New album").onPress { push(href: "/music/album/new") }
           }
-        } else if failed { Button("Register an artist").onPress { push(href: "/music/register") } }
-        if failed { Text("Could not load Music.").liveRegion(.polite) }
-        else if result == none { ProgressView() }
+        } else if failed {
+          Button("Register an artist").onPress { push(href: "/music/register") }
+        }
+        if failed {
+          Text("Could not load Music.").liveRegion(.polite)
+        } else if result == none {
+          ProgressView()
+        }
       }
     }
     .task(id: studio.account.isSignedIn) {

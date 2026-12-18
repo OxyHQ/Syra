@@ -12,7 +12,12 @@
       "android": 26,
       "web": true
     },
-    "permissions": ["so.oxy.permission.IDENTITY", "so.oxy.permission.DEVICE_SESSION"],
+    "permissions": [
+      "microphone",
+      "android.permission.MODIFY_AUDIO_SETTINGS",
+      "so.oxy.permission.IDENTITY",
+      "so.oxy.permission.DEVICE_SESSION"
+    ],
     "queries": [
       {
         "provider": "so.oxy.commons.identity"
@@ -32,7 +37,12 @@
       {
         "provider": "so.oxy.accounts.dev.devicesession"
       }
-    ]
+    ],
+    "icon": "assets/brand/icon.png",
+    "adaptiveIcon": {
+      "foreground": "assets/brand/app-icon_foreground.png",
+      "background": "assets/brand/app-icon_background.png"
+    }
   },
   "config": {
     "api": {

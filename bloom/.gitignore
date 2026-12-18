@@ -1,3 +1,5 @@
 .bloom/
 node_modules/
 listener/HomeAbout.bloom
+*/assets/brand/
+*/locales/

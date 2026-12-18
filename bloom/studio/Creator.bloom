@@ -8,9 +8,7 @@ struct CreatorPage: View {
     ScrollView {
       VStack(alignment: .leading, spacing: .lg) {
         SyraToolbar(session: studio, title: title)
-        AccountGate(session: studio, title: "Syra Studio") {
-          content
-        }
+        AccountGate(session: studio, title: "Syra Studio") { content }
       }
       .padding(.lg)
       .frame(width: .full)
@@ -41,8 +39,14 @@ struct CreatorForm: View {
       let selected = try await DocumentPicker.pick([.image])
       guard let file = selected.first else { return }
       defer { file.release() }
-      let response = try await client.upload(.post, "images/upload", file: file.url,
-        name: file.name, field: "image", mimeType: file.mimeType ?? "image/jpeg")
+      let response = try await client.upload(
+        .post,
+        "images/upload",
+        file: file.url,
+        name: file.name,
+        field: "image",
+        mimeType: file.mimeType ?? "image/jpeg",
+      )
       let body = payload(try response.json())
       coverId = body["id"]?.string ?? ""
     } catch { status = "Cover upload failed." }
@@ -63,7 +67,12 @@ struct CreatorForm: View {
           status = "Select cover art and a release date for your artist profile."
           return
         }
-        fields = ["title": title, "artistId": String.encode(id), "coverArt": String.encode(coverId), "releaseDate": String.encode(release)]
+        fields = [
+          "title": title,
+          "artistId": String.encode(id),
+          "coverArt": String.encode(coverId),
+          "releaseDate": String.encode(release),
+        ]
       } else if kind == "artist" {
         fields = ["name": title, "bio": text]
       } else if kind == "generation" {
@@ -91,10 +100,15 @@ struct CreatorForm: View {
       TextField($name, kind == "artist" ? "Artist name" : kind == "generation" ? "Topic" : "Title")
       if kind == "album" {
         TextField($release, "Release date (YYYY-MM-DD)")
-        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art").style(.subtle).disabled(busy)
+        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
+        .style(.subtle)
+        .disabled(busy)
         .onPress { task { await artwork() } }
       } else {
-        TextField($details, kind == "generation" ? "Notes" : kind == "artist" ? "Bio" : "Description")
+        TextField(
+          $details,
+          kind == "generation" ? "Notes" : kind == "artist" ? "Bio" : "Description",
+        )
       }
       Button(action).disabled(busy || name.trimmed().isEmpty).onPress { task { await submit() } }
       if !status.isEmpty { Text(status).liveRegion(.polite) }

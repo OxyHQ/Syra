@@ -7,14 +7,21 @@ struct ProfileScreen: View {
 
   var body: some View {
     Page(title: "@\(username)") {
-      if loading { ProgressView() }
-      else if let person = profile { MediaLabel(item: person) }
-      else { EmptyState("User not found") }
+      if loading {
+        ProgressView()
+      } else if let person = profile {
+        MediaLabel(item: person)
+      } else {
+        EmptyState(String(localized: "syra.user.notFound", defaultValue: "User not found"))
+      }
     }
     .task(id: username) {
       if let base = URL.parse("https://api.oxy.so"), validKey(username) {
         do {
-          let value = try await HTTPClient(baseURL: base).get("profiles/username/\(username)", as: JSONValue.self)
+          let value = try await HTTPClient(baseURL: base).get(
+            "profiles/username/\(username)",
+            as: JSONValue.self,
+          )
           profile = media(payload(value), as: .user, api: syra.base)
         } catch { profile = none }
       }

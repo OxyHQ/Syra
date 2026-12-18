@@ -6,7 +6,8 @@ struct TrackList: View {
 
   var body: some View {
     Group {
-      ForEach(items) { item in
+      ForEach(items) {
+        item in
         HStack(alignment: .center, spacing: .sm) {
           Card { MediaLabel(item: item) }
           .style(.plain)
@@ -14,14 +15,22 @@ struct TrackList: View {
           .grow()
           .onPress {
             if item.kind == .upload {
-              if let at = items.firstIndex(where: { $0.id == item.id }) { task { await Playback.shared.play(items, at: at) } }
+              if let at = items.firstIndex(where: { $0.kind == item.kind && $0.id == item.id }) {
+                task { await Playback.shared.play(items, at: at) }
+              }
             } else {
               push(href: item.path)
             }
           }
           if item.stream != none {
-            Button(Icon(.play)).iconOnly().shape(.circle).label("Play \(item.title)").onPress {
-              if let at = items.firstIndex(where: { $0.id == item.id }) { task { await Playback.shared.play(items, at: at) } }
+            Button(Icon(.play))
+            .iconOnly()
+            .shape(.circle)
+            .label("Play \(item.title)")
+            .onPress {
+              if let at = items.firstIndex(where: { $0.kind == item.kind && $0.id == item.id }) {
+                task { await Playback.shared.play(items, at: at) }
+              }
             }
           }
         }
@@ -44,12 +53,12 @@ struct Shelf: View {
     loading = true
     failed = false
     do {
-      let client = path == "radio" ? syra.client().adding(header: "X-Syra-Device-Id", value: radioDevice()) : syra.client()
+      let client = path == "radio" ? syra
+        .client()
+        .adding(header: "X-Syra-Device-Id", value: radioDevice()) : syra.client()
       let result = try await client.get(path, as: JSONValue.self, query: query)
       items = collection(result, kind: kind, api: syra.base)
-    } catch {
-      failed = true
-    }
+    } catch { failed = true }
     loading = false
   }
 
@@ -59,13 +68,16 @@ struct Shelf: View {
       if loading {
         ProgressView().label(String.common(.loading))
       } else if failed {
-        EmptyState("Could not load \(title)").action(Button(String.common(.retry)).onPress { task { await load() } })
+        EmptyState("Could not load \(title)")
+        .action(Button(String.common(.retry)).onPress { task { await load() } })
       } else if items.isEmpty {
         Text("Nothing here yet").foreground(.muted)
       } else {
-        if kind == .album || kind == .artist || kind == .podcast { Covers(items: items) }
-        else if kind == .room { ForEach(items) { room in MediaLabel(item: room) } }
-        else { TrackList(items: items) }
+        if kind == .album || kind == .artist || kind == .podcast {
+          Covers(items: items)
+        } else {
+          TrackList(items: items)
+        }
       }
     }
     .frame(width: .full)
