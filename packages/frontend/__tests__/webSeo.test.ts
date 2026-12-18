@@ -329,6 +329,8 @@ describe('served text', () => {
     );
     expect([...footer.matchAll(/href="([^"]*)"/g)].map((match) => match[1])).toEqual([
       'https://oxy.so/',
+      'https://oxy.so/',
+      'https://mention.org/',
       'https://oxy.so/transparency/legal/privacy/',
       'https://oxy.so/transparency/legal/health-privacy/',
       'https://oxy.so/transparency/legal/terms/',
