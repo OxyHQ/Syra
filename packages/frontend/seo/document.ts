@@ -77,20 +77,10 @@ function structuredData(): string {
   return `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, '\\u003c')}</script>`;
 }
 
-/**
- * Hides a page's prerendered text in JS browsers, which would otherwise see it
- * flash before the splash. Not on the home page: there the app draws the same
- * text (`HomeLanding.tsx`), so it stays on screen.
- */
-const prerenderHideStyle =
-  '<style id="seo-prerender-hide">#syra-intro{display:none!important}</style>' +
-  '<noscript><style>#syra-intro{display:flex!important}</style></noscript>';
-
 /** `pathname` is null for a page that does not exist: it gets no canonical URL. */
 function headTags(page: PageMeta, pathname: string | null): string {
   const url = pathname === null ? null : canonicalUrl(pathname);
   return [
-    pathname !== null && new URL(canonicalUrl(pathname)).pathname !== '/' && prerenderHideStyle,
     managedMeta('name', 'description', page.description),
     managedMeta('property', 'og:type', 'website'),
     managedMeta('property', 'og:title', page.title),
@@ -133,11 +123,11 @@ const section = ({ heading, paragraphs }: PageSection) =>
 
 /**
  * A sitemap page's text, inside `#root` until React's first render replaces it.
- * Hidden by `#seo-prerender-hide` in JS browsers; visible in noscript/crawler.
+ * The shell controls first paint for every route, including the home page.
  * The home page's is `homeHtml`, rendered from `HomeLanding.tsx` at build time.
  */
 const intro = (landing: Landing, pathname: string) =>
-  `<div data-seo-prerender id="syra-intro" style="flex:1;display:flex;overflow:auto;padding:24px;color:#fff;background:linear-gradient(#0b0b0f,#290074);font-family:system-ui,sans-serif;line-height:1.5">` +
+  '<div id="syra-intro">' +
   `<main style="margin:auto;max-width:640px">` +
   `<h1 style="margin:0;font-size:32px;line-height:1.2">${escapeHtml(landing.heading)}</h1>` +
   landing.sections.map(section).join('') +

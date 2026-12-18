@@ -8,7 +8,7 @@ import { Image } from 'expo-image';
 import { useOxy } from '@oxy.so/services/ui/client';
 import { RoomCard, useLiveRoom, createRoomsService, type Room } from '@syra.fm/sdk/live';
 import SEO from '@/components/SEO';
-import { HomeAboutDetails, HomeAboutIntro, HomeFooterLinks } from '@/components/HomeAbout';
+import { HomeAboutDetails, HomeFooterLinks } from '@/components/HomeAbout';
 import { MediaCard } from '@/components/MediaCard';
 import { ResponsiveGrid } from '@/components/ResponsiveGrid';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -546,9 +546,6 @@ const HomeContent: React.FC<HomeContentProps> = ({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Web, signed out: the served page's heading, where the visitor already saw it. */}
-        <HomeAboutIntro />
-
         {/* Header */}
         <View style={styles.header}>
           <Text style={[themed.text, styles.title]}>{greeting}</Text>
@@ -1083,7 +1080,7 @@ const HomeContent: React.FC<HomeContentProps> = ({
           </ResponsiveGrid>
         </HomeSectionBlock>
 
-        {/* Web, signed out: the rest of the served page. */}
+        {/* Keep the public introduction and FAQs together below the catalogue. */}
         <HomeAboutDetails />
 
         {/* Legal. Filing a copyright report is a PUBLIC flow — the endpoint

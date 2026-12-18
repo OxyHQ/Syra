@@ -10,19 +10,6 @@ const Column = ({ children }: PropsWithChildren) => {
   return <div style={{ color: colors.text, maxWidth: 640, lineHeight: 1.5 }}>{children}</div>;
 };
 
-/** Top of the home screen, for a visitor who is not signed in. */
-export const HomeAboutIntro = () => {
-  const { isAuthenticated } = useOxy();
-  if (isAuthenticated) return null;
-  return (
-    <Column>
-      <div style={{ marginBottom: 32 }}>
-        <HomeIntro />
-      </div>
-    </Column>
-  );
-};
-
 /** Bottom of the home screen, for a visitor who is not signed in. */
 export const HomeAboutDetails = () => {
   const { isAuthenticated } = useOxy();
@@ -30,6 +17,7 @@ export const HomeAboutDetails = () => {
   if (isAuthenticated) return null;
   return (
     <Column>
+      <HomeIntro />
       <HomeDetails onNavigate={(path) => router.push(path as Href)} />
     </Column>
   );

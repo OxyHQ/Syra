@@ -1,25 +1,12 @@
 /**
- * The home page's text, as DOM. The build renders it into the served HTML
- * (`scripts/write-web-seo.mjs`), the web app renders it while it boots
- * (`components/HomeBoot.web.tsx`) and keeps its parts on the home screen
- * (`components/HomeAbout.web.tsx`), so it is on screen from the first paint on.
+ * The build renders this document for the home route. The web app reuses the
+ * same content below the catalogue (`components/HomeAbout.web.tsx`).
  * The app bundles this module: import nothing build-only here.
  */
 import type { CSSProperties, MouseEvent } from 'react';
 import { HOME_ABOUT, HOME_HEADING } from './home';
 import { FOOTER_LINKS, HOME_LINKS, MAKER } from './site';
 
-const page: CSSProperties = {
-  flex: 1,
-  display: 'flex',
-  flexDirection: 'column',
-  overflow: 'auto',
-  padding: 24,
-  color: '#fff',
-  background: 'linear-gradient(#0b0b0f,#290074)',
-  fontFamily: 'system-ui,sans-serif',
-  lineHeight: 1.5,
-};
 const column: CSSProperties = { margin: 'auto', maxWidth: 640 };
 const title: CSSProperties = { margin: 0, fontSize: 32, fontWeight: 700, lineHeight: 1.2 };
 const question: CSSProperties = { margin: '24px 0 0', fontSize: 20, fontWeight: 700 };
@@ -48,7 +35,7 @@ const section = ({ heading, paragraphs }: (typeof HOME_ABOUT)[number]) => (
   </section>
 );
 
-/** The heading and the first question: what a visitor sees first. */
+/** The heading and the first question. */
 export const HomeIntro = () => (
   <>
     <h1 style={title}>{HOME_HEADING}</h1>
@@ -99,9 +86,9 @@ export const HomeFooter = () => (
   </footer>
 );
 
-/** The whole page, before the app has drawn anything of its own. */
+/** Standalone document for browsers without a running app. */
 export const HomeLanding = () => (
-  <div id="syra-intro" style={page}>
+  <div id="syra-intro">
     <main style={column}>
       <HomeIntro />
       <HomeDetails />
