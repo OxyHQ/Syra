@@ -2,12 +2,31 @@ import Routes
 import SyraKit
 
 struct QueueScreen: View {
+  private let playback = Playback.shared
+
+  func modeName() -> String {
+    if playback.repeatMode == "all" {
+      return String(localized: "syra.listener.mode_all", defaultValue: "All")
+    }
+    if playback.repeatMode == "one" {
+      return String(localized: "syra.listener.mode", count: 1, defaultValue: "One song")
+    }
+    return String(localized: "syra.listener.mode_off", defaultValue: "Off")
+  }
   var body: some View {
     Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
       AccountGate(
         session: syra,
         title: String(localized: "syra.listener.queue", defaultValue: "Queue"),
       ) {
+        Button(
+          "\(String(localized:"syra.listener.shuffleQueue",defaultValue:"Shuffle")) · \(playback.shuffle ? String(localized:"syra.listener.mode_on",defaultValue:"On") : String(localized:"syra.listener.mode_off",defaultValue:"Off"))",
+        )
+        .style(.subtle)
+        .onPress { playback.toggleShuffle() }
+        Button("\(String(localized:"syra.listener.repeat",defaultValue:"Repeat")) · \(modeName())")
+        .style(.subtle)
+        .onPress { playback.cycleRepeat() }
         Shelf(
           title: String(localized: "syra.listener.queue", defaultValue: "Queue"),
           path: "queue",

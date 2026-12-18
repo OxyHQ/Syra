@@ -43,7 +43,17 @@ try {
   await sound('0.wav', true);
   await button('Play').click();
   await sound('0.wav');
-  await button('Next').click();
+  await page
+    .getByText(/^0:0\d \/ 1:15$/)
+    .first()
+    .waitFor();
+  const next = button('Next track');
+  const rect = await next.boundingBox();
+  assert.ok(
+    rect && rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width,
+    'clipped next button',
+  );
+  await next.click();
   await sound('1.wav');
   await button('Previous').click();
   await sound('0.wav');

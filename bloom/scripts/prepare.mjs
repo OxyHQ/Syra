@@ -59,6 +59,14 @@ for (const [app, project] of [
 // including the repository's regional variants of Portuguese and Chinese.
 const source = resolve(import.meta.dir, '../../packages/frontend/locales');
 const keys = [
+  'common.nextTrack',
+  'listener.pause',
+  'listener.shuffleQueue',
+  'listener.repeat',
+  'listener.mode_all',
+  'listener.mode_one',
+  'listener.mode_on',
+  'listener.mode_off',
   'common.playItem',
   'common.removeFromLibrary',
   'common.saveToLibrary',
@@ -127,6 +135,7 @@ const keys = [
   'search.placeholder',
   'settings.account.manage',
   'settings.logOut',
+  'settings.groups.playback',
   'settings.title',
   'sidebar.createPlaylist',
   'state.no_results',

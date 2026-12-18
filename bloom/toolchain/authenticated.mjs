@@ -276,7 +276,7 @@ export async function authenticated(browser) {
     console.log('PASS library persistence, rejected write, signed music and history');
     await button('Play next').click();
     await visible('Added to queue');
-    await button('Next').waitFor();
+    await button('Next track').waitFor();
     await button('Add to playlist').click();
     await button('Favourites').waitFor();
     assert.equal(await button('Other').count(), 0);
@@ -289,6 +289,19 @@ export async function authenticated(browser) {
     await page.goto(`${listener}/library/queue`);
     await button('Play Forest Rain').waitFor();
     assert.deepEqual(queue, ['next']);
+    await button('Shuffle · Off').click();
+    await button('Repeat · Off').click();
+    await page.reload();
+    await button('Shuffle · On').waitFor();
+    assert.equal(
+      await page.locator('audio, video').count(),
+      0,
+      'restoring preferences must not start a decoder',
+    );
+    await button('Repeat · All').click();
+    await button('Repeat · One song').click();
+    await button('Shuffle · On').click();
+    await button('Repeat · Off').waitFor();
     console.log('PASS queue persistence, editor permissions and synchronized lyric seeking');
     await page.goto(`${listener}/episode/episode`);
     await button('Play').click();

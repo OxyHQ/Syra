@@ -46,6 +46,7 @@ struct RootLayout: View {
     .task {
       Browser.removeServedFrame()
       await syra.account.start()
+      Playback.shared.restoreModes()
     }
     .onChange(of: AccountScope.shared.key) {
       Playback.shared.reset()

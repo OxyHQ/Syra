@@ -12,6 +12,40 @@ final class Playback {
   var player: VideoPlayer? = none
   var items: [Media] = []
   var index = 0
+  var order: [Int] = []
+  var shuffle = false
+  var repeatMode = "off"
+
+  var cursor: Int {
+    order.firstIndex(where: { $0 == index }) ?? 0
+  }
+  var hasNext: Bool {
+    cursor + 1 < order.count || canLoop
+  }
+  var canLoop: Bool {
+    repeatMode == "all" && !items.isEmpty && current?.kind != .episode
+  }
+
+  func restoreModes() {
+    let prefs = accountStore("syra.playback", AccountScope.shared.key)
+    shuffle = prefs.bool("shuffle") ?? false
+    repeatMode = prefs.string("repeat") ?? "off"
+  }
+
+  func cycleRepeat() {
+    repeatMode = repeatMode == "off" ? "all" : repeatMode == "all" ? "one" : "off"
+    accountStore("syra.playback", AccountScope.shared.key).set(repeatMode, for: "repeat")
+  }
+
+  func toggleShuffle() {
+    shuffle = !shuffle
+    accountStore("syra.playback", AccountScope.shared.key).setBool(shuffle, for: "shuffle")
+    order = playbackOrder(
+      items.count,
+      startingAt: index,
+      shuffle: shuffle && current?.kind != .episode,
+    )
+  }
   var notice = ""
   var resolving = false
   private var attempt = 0
@@ -58,12 +92,19 @@ final class Playback {
     player?.keepAlive(false)
     player = none
     items = []
+    order = []
+    restoreModes()
     resolving = false
     index = 0
     notice = ""
   }
 
-  func play(_ list: [Media], at position: Int, start: Double = 0.0) async {
+  func play(
+    _ list: [Media],
+    at position: Int,
+    start: Double = 0.0,
+    continuing: Bool = false,
+  ) async {
     guard position >= 0, position < list.count else { return }
     let item = list[position]
     guard let path = item.stream else { return }
@@ -101,6 +142,13 @@ final class Playback {
       let next = VideoPlayer(url: source)
       items = list
       index = position
+      if !continuing || order.count != list.count {
+        order = playbackOrder(
+          list.count,
+          startingAt: position,
+          shuffle: shuffle && item.kind != .episode,
+        )
+      }
       player = next
       next.keepAlive(true)
       recorded = false
@@ -120,12 +168,28 @@ final class Playback {
 
   func enqueue(_ track: Media, next: Bool) {
     if current == none { return }
-    if next { items.insert(track, at: index + 1) } else { items.append(track) }
+    let at = next ? cursor + 1 : order.count
+    order.insert(items.count, at: at)
+    items.append(track)
   }
 
   func advance(_ delta: Int) {
-    let next = index + delta
-    if next >= 0 && next < items.count { task { await play(items, at: next) } }
+    guard !order.isEmpty else { return }
+    let at = cursor + delta
+    let target = at == order.count && canLoop ? 0 : at
+    guard target >= 0 && target < order.count else { return }
+    let next = order[target]
+    task { await play(items, at: next, continuing: true) }
+  }
+
+  func ended() {
+    save(completed: true)
+    if repeatMode == "one" && current?.kind != .episode {
+      player?.seek(to: 0.0)
+      player?.play()
+    } else {
+      advance(1)
+    }
   }
 
   func toggle() {
@@ -167,10 +231,7 @@ struct PlayerControls: View {
       .allowsPictureInPicture(false)
       .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
       .onTimeUpdate { seconds in playback.tick(item.id, seconds: seconds) }
-      .onEnded {
-        playback.save(completed: true)
-        playback.advance(1)
-      }
+      .onEnded { playback.ended() }
       .frame(height: .none)
       .accessibilityHidden(true)
       HStack(alignment: .center) {
@@ -178,7 +239,7 @@ struct PlayerControls: View {
         .style(.plain)
         .iconOnly()
         .label(String(localized: "syra.common.previous", defaultValue: "Previous"))
-        .disabled(playback.index == 0)
+        .disabled(playback.cursor == 0)
         .onPress { playback.advance(-1) }
         MiniPlayer(
           title: item.title,
@@ -186,16 +247,25 @@ struct PlayerControls: View {
           artwork: item.artwork,
           playing: player.isPlaying,
           onPlayPause: { playback.toggle() },
-          onNext: playback.index + 1 < playback.items.count ? { playback.advance(1) } : none,
+          onNext: playback.hasNext ? { playback.advance(1) } : none,
           onExpand: { push(href: item.path) },
+          playLabel: String(localized: "syra.listener.play", defaultValue: "Play"),
+          pauseLabel: String(localized: "syra.listener.pause", defaultValue: "Pause"),
+          nextLabel: String(localized: "syra.common.nextTrack", defaultValue: "Next track"),
         )
+        .flex("1")
+        .shrink(.normal)
       }
-      if player.duration > 0.0 {
+      if player.duration.isFinite && player.duration > 0.0 {
         Slider(
           Binding(get: preview ?? player.currentTime, set: { value in preview = value }),
-          "Playback position",
+          "\(playbackTime(preview ?? player.currentTime)) / \(playbackTime(player.duration))",
         )
         .bounds(0.0, player.duration)
+        .label(String(localized: "syra.settings.groups.playback", defaultValue: "Playback"))
+        .showsValue(false)
+        .step(1.0)
+        .valueFormat { value in playbackTime(value) }
         .onCommit { value in
           preview = none
           player.seek(to: value)

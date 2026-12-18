@@ -86,3 +86,17 @@ test("the add-to-playlist picker offers owned and editable lists only") {
   #expect(editablePlaylists(doc, user: "me", api: base).map { $0.id } == ["1", "2"])
   #expect(editablePlaylists(doc, user: "", api: base).isEmpty)
 }
+
+test("the playhead is readable at either end of a long recording") {
+  #expect(playbackTime(-1.0) == "0:00")
+  #expect(playbackTime(60.9) == "1:00")
+  #expect(playbackTime(3702.3) == "1:01:42")
+}
+test("shuffling keeps the selected index and every occurrence") {
+  #expect(playbackOrder(3, startingAt: 1, shuffle: false) == [0, 1, 2])
+  #expect(playbackOrder(0, startingAt: 0, shuffle: true).isEmpty)
+  let order = playbackOrder(4, startingAt: 2, shuffle: true)
+  #expect(order.first == 2)
+  #expect(order.count == 4)
+  for i in 0..<4 { #expect(order.contains(i)) }
+}
