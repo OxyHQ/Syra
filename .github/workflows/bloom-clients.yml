@@ -1,0 +1,74 @@
+name: Bloom clients
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'bloom/**'
+      - 'packages/frontend/**'
+      - 'packages/studio/**'
+      - 'packages/sdk/**'
+      - 'packages/shared-types/**'
+      - 'packages/contracts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'bunfig.toml'
+      - '.github/workflows/bloom-clients.yml'
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-clients-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run test:bloom
+      - run: bun run build:bloom
+      - name: Install the Chromium shell pinned by the Bloom toolchain
+        run: bun bloom/toolchain/node_modules/playwright-core/cli.js install --only-shell chromium
+      - run: bun run smoke:bloom
+
+  # As in Mention's android-kotlin-bloom workflow, check Kotlin without signing
+  # an APK or reading any release settings. Both clients use the same SDK.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.4.1'
+          cache-read-only: true
+      - name: Install the Android 37 platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bun run setup:bloom
+      - name: Compile listener Kotlin
+        working-directory: bloom/listener
+        run: ../toolchain/node_modules/.bin/bloom build android --check-only
+      - name: Compile Studio Kotlin
+        if: success() || failure()
+        working-directory: bloom/studio
+        run: ../toolchain/node_modules/.bin/bloom build android --check-only
