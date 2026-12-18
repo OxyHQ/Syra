@@ -80,7 +80,12 @@ struct Detail: View {
         }
         HStack(spacing: .md) {
           if entry.stream != none {
-            Button(String(localized: "syra.listener.play", defaultValue: "Play"))
+            Button(
+              category == .episode && resumePosition(data) > 0.0 ? String(
+                localized: "syra.episode.resume",
+                defaultValue: "Resume",
+              ) : String(localized: "syra.listener.play", defaultValue: "Play"),
+            )
             .onPress {
               task {
                 await Playback.shared.play(
@@ -92,7 +97,15 @@ struct Detail: View {
             }
           }
           if category != .episode {
-            Button(saved ? "Remove from library" : "Save to library")
+            Button(
+              saved ? String(
+                localized: "syra.common.removeFromLibrary",
+                defaultValue: "Remove from your library",
+              ) : String(
+                localized: "syra.common.saveToLibrary",
+                defaultValue: "Save to your library",
+              ),
+            )
             .style(.subtle)
             .disabled(busy)
             .onPress { task { await toggleSave() } }
@@ -118,6 +131,7 @@ struct Detail: View {
         } else if category == .podcast {
           TrackList(items: collection(data, kind: .episode, api: syra.base))
         } else if category == .track {
+          TrackActions(track: entry)
           Button(
             String(
               localized: "syra.copyright.title",
@@ -131,7 +145,7 @@ struct Detail: View {
           category == .album ||
           category == .artist ||
           category == .playlist {
-          Button("Start radio")
+          Button(String(localized: "syra.radio.label", defaultValue: "Radio"))
           .style(.subtle)
           .onPress { push(href: "/radio/\(category.rawValue)/\(percentEncoded(id))") }
         }

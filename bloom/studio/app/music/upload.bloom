@@ -2,6 +2,8 @@ import SyraKit
 
 struct UploadTrackScreen: View {
   var body: some View {
-    CreatorPage(title: "Upload music") { AudioUpload(session: studio, purpose: "track") }
+    CreatorPage(title: String(localized: "syra.uploads.title", defaultValue: "Upload music")) {
+      AudioUpload(session: studio, purpose: "track")
+    }
   }
 }

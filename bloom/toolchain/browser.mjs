@@ -1,24 +1,8 @@
 import assert from 'node:assert/strict';
-import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const listener = 'https://listener.test';
-const studio = 'https://studio.test';
-const root = (app) => resolve(import.meta.dir, '..', app, '.bloom/dist/web');
-const worker = (await import(resolve(root('listener'), '_worker.js'))).default;
-const track = { id: 'song', title: 'Forest Rain', artistName: 'Syra', isAvailable: true };
-const catalog = {
-  tracks: [track, { ...track, id: 'removed', title: 'Removed', copyrightRemoved: true }],
-};
-const podcast = { id: 'show', title: 'Test radio' };
-const episodes = ['One', 'Two'].map((title, index) => ({
-  title,
-  id: String(index),
-  duration: 20,
-  source: 'rss',
-  enclosureUrl: `https://media.test/${index}.wav`,
-  podcastTitle: podcast.title,
-}));
+import { listener, studio, catalog, track, podcast, episodes, harness } from './fixtures.mjs';
+import { authenticated } from './authenticated.mjs';
 const responses = {
   '/api/podcasts/show': { data: { podcast, episodes } },
   '/api/search': { results: catalog, counts: { total: 1 } },
@@ -28,64 +12,15 @@ const responses = {
   '/api/rooms': { rooms: [{ id: 'room', title: 'Open mic' }] },
 };
 
-// A real, finite mono PCM stream. No account, external media or server writes.
-function waveform() {
-  const pcm = Buffer.alloc(20 * 8000 * 2);
-  const header = Buffer.alloc(44);
-  header.write('RIFF');
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(8000, 24);
-  header.writeUInt32LE(16000, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
-}
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
-  const context = await browser.newContext({
-    serviceWorkers: 'block',
-    viewport: { width: 390, height: 844 },
-  });
-  const failures = [];
-  const page = await context.newPage();
-  page.setDefaultTimeout(6500);
-  page.on('pageerror', (error) => failures.push(error.message));
-  const headers = { 'access-control-allow-origin': '*' };
-  await context.route('**/*', async (route) => {
-    const { origin, pathname } = new URL(route.request().url());
-    if (origin === listener || origin === studio) {
-      const dir = root(origin === listener ? 'listener' : 'studio');
-      const path = resolve(dir, `.${pathname}`);
-      if (path.startsWith(dir + sep) && (await Bun.file(path).exists()))
-        return route.fulfill({ path });
-      const shell = await Bun.file(resolve(dir, 'index.html')).text();
-      if (origin === studio) return route.fulfill({ body: shell, contentType: 'text/html' });
-      const env = {
-        ASSETS: {
-          fetch: async () => new Response(shell, { headers: { 'content-type': 'text/html' } }),
-        },
-      };
-      const result = await worker.fetch(new Request(route.request().url()), env);
-      return route.fulfill({
-        body: await result.text(),
-        status: result.status,
-        contentType: 'text/html',
-      });
-    }
-    if (origin === 'https://media.test')
-      return route.fulfill({ headers, body: waveform(), contentType: 'audio/wav' });
-    if (origin === 'https://api.syra.fm') {
-      if (route.request().method() !== 'GET' || pathname.includes('/stream'))
-        failures.push(pathname);
-      return route.fulfill({ headers, json: responses[pathname] ?? {} });
-    }
-    return route.fulfill({ status: 404, headers, json: {} });
+  const { context, page, failures } = await harness(browser, {
+    respond(request, origin, pathname) {
+      if (origin !== 'https://api.syra.fm') return;
+      if (request.method() !== 'GET' || pathname.includes('/stream'))
+        throw new Error('guest private request');
+      return { json: responses[pathname] ?? {} };
+    },
   });
   const button = (name) => page.getByRole('button', { name, exact: true }).first();
   const sound = (file, paused = false) =>
@@ -132,6 +67,43 @@ try {
   await page.getByText('Sign in with your Oxy account to continue.', { exact: true }).waitFor();
   assert.deepEqual(failures, []);
   console.log('PASS search, deep link, guest stream gate, Live and Studio');
+  await context.close();
+  const spanish = await harness(browser, {
+    locale: 'es-ES',
+    respond(req, origin, path) {
+      if (origin === 'https://api.syra.fm' && req.method() === 'GET')
+        return { json: responses[path] ?? {} };
+    },
+  });
+  await spanish.page.goto(`${listener}/search?q=Forest`);
+  await spanish.page
+    .getByRole('button', { name: 'Reproducir Forest Rain', exact: true })
+    .first()
+    .waitFor();
+  await spanish.page.goto(`${listener}/track/song`);
+  await spanish.page
+    .getByRole('button', { name: 'Guardar en tu biblioteca', exact: true })
+    .first()
+    .waitFor();
+  assert.deepEqual(spanish.failures, []);
+  await spanish.context.close();
+  console.log('PASS Spanish labels and translated playback action with track title');
+  // Oxy has no Urdu account catalog in the pinned package. Exercise the
+  // English fallback inside its lazy sign-in sheet on an Urdu page.
+  const urdu = await harness(browser, {
+    locale: 'ur-PK',
+    respond(req, origin, path) {
+      if (origin === 'https://api.syra.fm' && req.method() === 'GET')
+        return { json: responses[path] ?? {} };
+    },
+  });
+  await urdu.page.goto(`${listener}/track/song`);
+  await urdu.page.getByRole('button', { name: 'Play', exact: true }).first().click();
+  await urdu.page.getByRole('dialog').getByText('Use your Oxy account').waitFor();
+  assert.deepEqual(urdu.failures, []);
+  await urdu.context.close();
+  console.log('PASS fallback in a lazy Oxy account panel');
+  await authenticated(browser);
 } finally {
   await browser.close();
 }

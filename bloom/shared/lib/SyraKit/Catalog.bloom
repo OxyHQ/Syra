@@ -117,3 +117,19 @@ public func collection(_ document: JSONValue, kind: Kind, api: URL) -> [Media] {
     return media(row, as: kind, api: api)
   }
 }
+
+/// The user's list includes read-only collaborations. The server checks
+/// membership again at write time in case access changed after this read.
+public func editablePlaylists(_ document: JSONValue, user: String, api: URL) -> [Media] {
+  guard !user.isEmpty else { return [] }
+  let rows = payload(document)["playlists"]?.array ?? []
+  var lists: [Media] = []
+  for row in rows {
+    let members = row["collaborators"]?.array ?? []
+    let editor = members.first(where: { $0["oxyUserId"]?.string == user })?["role"]?.string
+    if row["ownerOxyUserId"]?.string == user || editor == "editor" || editor == "owner" {
+      if let item = media(row, as: .playlist, api: api) { lists.append(item) }
+    }
+  }
+  return lists
+}

@@ -77,3 +77,12 @@ test("a catalogue cover resolves against the API while an external podcast cover
   #expect(cover("https://example.org/episode.png", api: base) == "https://example.org/episode.png")
   #expect(cover("../private", api: base) == none)
 }
+
+test("the add-to-playlist picker offers owned and editable lists only") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let doc = try JSON.parse(
+    "{\"playlists\":[{\"id\":\"1\",\"name\":\"Mine\",\"ownerOxyUserId\":\"me\"},{\"id\":\"2\",\"name\":\"Shared\",\"collaborators\":[{\"oxyUserId\":\"me\",\"role\":\"editor\"}]},{\"id\":\"3\",\"name\":\"Read only\",\"collaborators\":[{\"oxyUserId\":\"me\",\"role\":\"viewer\"},{\"oxyUserId\":\"other\",\"role\":\"editor\"}]},{\"id\":\"../invalid\",\"name\":\"No\",\"ownerOxyUserId\":\"me\"}]}",
+  )
+  #expect(editablePlaylists(doc, user: "me", api: base).map { $0.id } == ["1", "2"])
+  #expect(editablePlaylists(doc, user: "", api: base).isEmpty)
+}

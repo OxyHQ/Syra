@@ -3,6 +3,10 @@ import { basename, resolve } from 'node:path';
 import { HOME_ABOUT, HOME_HEADING } from '../../packages/frontend/seo/home';
 import { FOOTER_LINKS, HOME_LINKS, MAKER } from '../../packages/frontend/seo/site';
 
+import { prepareFallback } from './budget.mjs';
+
+prepareFallback();
+
 // The crawler and the client should read the same introduction and legal links.
 // Generate only that view. Importing the SEO tables would pull in a whole locale.
 const text = (value) => `Text(${JSON.stringify(value)})`;
@@ -55,6 +59,35 @@ for (const [app, project] of [
 // including the repository's regional variants of Portuguese and Chinese.
 const source = resolve(import.meta.dir, '../../packages/frontend/locales');
 const keys = [
+  'common.playItem',
+  'common.removeFromLibrary',
+  'common.saveToLibrary',
+  'common.playbackFailed',
+  'common.success',
+  'common.cancel',
+  'common.title',
+  'createPlaylist.descriptionPlaceholder',
+  'createPlaylist.namePlaceholder',
+  'episode.resume',
+  'home.toasts.addedToQueue',
+  'home.toasts.addToQueueFailed',
+  'listener.addQueue',
+  'listener.playNext',
+  'listener.lyrics',
+  'listener.lyricsFailed',
+  'listener.lyricsSource',
+  'listener.seekLyric',
+  'lyrics.unavailable',
+  'trackActions.addToPlaylist',
+  'addToPlaylist.create',
+  'addToPlaylist.loadError',
+  'state.empty_state',
+  'state.processing',
+  'uploads.pick',
+  'uploads.submit_one',
+  'uploads.title',
+  'uploads.uploading',
+  'uploads.toasts.oneDone',
   'collaboration.accept',
   'common.albums',
   'common.artists',
@@ -112,7 +145,8 @@ for (const app of ['listener', 'studio']) {
       if (typeof value !== 'string') throw new Error(`${file} missing ${key}`);
       let group = strings;
       for (const part of parts.slice(0, -1)) group = group[part] ??= {};
-      group[parts.at(-1)] = value;
+      // i18next uses {{name}} while Bloom's named arguments use {name}.
+      group[parts.at(-1)] = value.replace(/\{\{(\w+)\}\}/g, '{$1}');
     }
     writeFileSync(
       resolve(dir, `${file.split('-')[0].replace('.json', '')}.json`),

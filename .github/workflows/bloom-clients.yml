@@ -11,6 +11,7 @@ on:
       - 'packages/shared-types/**'
       - 'packages/contracts/**'
       - 'package.json'
+      - 'performance-budgets.json'
       - 'bun.lock'
       - 'bunfig.toml'
       - '.github/workflows/bloom-clients.yml'

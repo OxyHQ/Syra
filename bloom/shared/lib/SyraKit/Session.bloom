@@ -8,6 +8,7 @@ public final class SyraSession {
   public let base: URL
 
   public init(clientId: String, api: String) {
+    registerAccountEnglish()
     self.account = OxyAccount(clientId: clientId, apiURL: "https://api.oxy.so")
     self.base = URL.parse(api) ?? fatal("Invalid Syra API origin")
   }

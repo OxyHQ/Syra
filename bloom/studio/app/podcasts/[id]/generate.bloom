@@ -1,18 +1,114 @@
+import OxyHost
 import SyraKit
 
 struct GenerateEpisodeScreen: View {
   let id: String
+
   var body: some View {
     CreatorPage(title: "Generate episode") {
-      if validKey(id) {
-        CreatorForm(
-          path: "podcasts/\(id)/episodes/generate",
-          action: "Generate episode",
-          kind: "generation",
-        )
-      } else {
-        EmptyState("Invalid show")
+      if validKey(id) { GenerationForm(id: id) } else { EmptyState("Invalid show") }
+    }
+  }
+}
+
+private struct GenerationForm: View {
+  let id: String
+  @State private var first = false
+  @State private var ready = false
+  @State private var busy = false
+  @State private var brief = ""
+  @State private var format = "podcast"
+  @State private var topic = ""
+  @State private var title = ""
+  @State private var notes = ""
+  @State private var status = ""
+  @State private var jobs: [JSONValue] = []
+
+  func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    let client = studio.client()
+    do {
+      let response = try await client.get("podcasts/\(id)/generations", as: JSONValue.self)
+      guard let rows = payload(response).array else {
+        status = "Could not load generation history."
+        return
+      }
+      if rows.isEmpty && !ready {
+        let show = try await client.get("podcasts/\(id)", as: JSONValue.self)
+        brief = payload(show)["podcast"]?["description"]?.string ?? ""
+      }
+      first = rows.isEmpty
+      jobs = rows
+      ready = true
+      status = ""
+    } catch { status = "Could not load generation history." }
+  }
+
+  func canSubmit() -> Bool { ready && !busy && (!first || brief.trimmed().count >= 10) }
+
+  func submit() async {
+    guard canSubmit() else { return }
+    busy = true
+    defer { busy = false }
+    var fields: [String: JSONValue] = [:]
+    if first {
+      fields["brief"] = String.encode(brief.trimmed())
+      fields["format"] = String.encode(format)
+    }
+    if !topic.trimmed().isEmpty { fields["topic"] = String.encode(topic.trimmed()) }
+    if !title.trimmed().isEmpty { fields["title"] = String.encode(title.trimmed()) }
+    if !notes.trimmed().isEmpty { fields["notes"] = String.encode(notes) }
+    do {
+      let response = try await studio
+        .client()
+        .send(.post, "podcasts/\(id)/episodes/generate", json: jsonObject(fields))
+      let data = payload(try response.json())
+      if let job = data["generation"] { jobs = [job] + jobs }
+      first = false
+      topic = ""
+      title = ""
+      notes = ""
+      status = "Generation requested."
+    } catch { status = "Could not confirm generation. Check the history before retrying." }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      if ready {
+        if first {
+          Text("Describe your show in at least 10 characters. The first episode sets its format.")
+          TextField($brief, "Show description").maxLength(4000).disabled(busy)
+          Text("Format").font(.headline)
+          ForEach(["podcast", "news", "debate", "interview", "explainer"]) {
+            option in
+            Button(option == format ? "✓ \(option)" : option)
+            .style(.subtle)
+            .disabled(busy || option == format)
+            .onPress { format = option }
+          }
+        }
+        Text("You can leave the episode fields blank to use the show description.")
+        TextField($topic, "Topic").maxLength(2000).disabled(busy)
+        TextField($title, String(localized: "syra.common.title", defaultValue: "Title"))
+        .maxLength(200)
+        .disabled(busy)
+        TextField($notes, "Notes").maxLength(20000).disabled(busy)
+        Button("Generate episode").disabled(!canSubmit()).onPress { task { await submit() } }
+      }
+      if busy { ProgressView().label(String.common(.loading)) }
+      if !status.isEmpty { Text(status).liveRegion(.polite) }
+      Button("Refresh history").style(.subtle).disabled(busy).onPress { task { await load() } }
+      ForEach(jobs) {
+        job in
+        VStack(alignment: .leading, spacing: .xs) {
+          Text(job["topic"]?.string ?? "Choosing a subject…").font(.headline)
+          Text("\(job["status"]?.string ?? "") · \(job["progress"]?.int ?? 0)%")
+          if let reason = job["error"]?.string { Text(reason) }
+        }
       }
     }
+    .task(id: id) { await load() }
   }
 }

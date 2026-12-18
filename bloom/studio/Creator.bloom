@@ -19,7 +19,7 @@ struct CreatorPage: View {
 }
 
 /// A write runs only on a press. In particular, never retry a lost response
-/// to a create or an episode generation automatically.
+/// to a create automatically.
 struct CreatorForm: View {
   let path: String
   let action: String
@@ -75,9 +75,6 @@ struct CreatorForm: View {
         ]
       } else if kind == "artist" {
         fields = ["name": title, "bio": text]
-      } else if kind == "generation" {
-        fields = ["topic": title]
-        if !details.trimmed().isEmpty { fields["notes"] = text }
       } else {
         fields = ["title": title, "description": text, "visibility": String.encode("private")]
       }
@@ -85,10 +82,6 @@ struct CreatorForm: View {
       let result = payload(try response.json())
       if kind == "show", let id = result["id"]?.string {
         replace(href: "/podcasts/\(percentEncoded(id))")
-      } else if kind == "generation" {
-        status = "Generation requested."
-        name = ""
-        details = ""
       } else {
         replace(href: "/music")
       }
@@ -97,7 +90,13 @@ struct CreatorForm: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .md) {
-      TextField($name, kind == "artist" ? "Artist name" : kind == "generation" ? "Topic" : "Title")
+      TextField(
+        $name,
+        kind == "artist" ? "Artist name" : String(
+          localized: "syra.common.title",
+          defaultValue: "Title",
+        ),
+      )
       if kind == "album" {
         TextField($release, "Release date (YYYY-MM-DD)")
         Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
@@ -105,10 +104,7 @@ struct CreatorForm: View {
         .disabled(busy)
         .onPress { task { await artwork() } }
       } else {
-        TextField(
-          $details,
-          kind == "generation" ? "Notes" : kind == "artist" ? "Bio" : "Description",
-        )
+        TextField($details, kind == "artist" ? "Bio" : "Description")
       }
       Button(action).disabled(busy || name.trimmed().isEmpty).onPress { task { await submit() } }
       if !status.isEmpty { Text(status).liveRegion(.polite) }

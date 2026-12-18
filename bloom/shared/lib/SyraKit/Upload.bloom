@@ -76,17 +76,19 @@ public struct AudioUpload: View {
         status = "Invalid upload target."
         return
       }
-      status = "Uploading audio…"
+      status = String(localized: "syra.uploads.uploading", defaultValue: "Uploading…")
       guard try await sendAudio(file, target, size: size) else {
         status = "Storage refused this upload."
         return
       }
       fields["uploadId"] = String.encode(uploadId)
-      status = "Processing audio…"
+      status = String(localized: "syra.state.processing", defaultValue: "Processing...")
       let completed = try await client.send(.post, path, json: jsonObject(fields))
       let outcome = payload(try completed.json())
-      status = outcome["outcome"]?.string ==
-        "blocked" ? "This upload was blocked." : "Upload received."
+      status = outcome["outcome"]?.string == "blocked" ? "This upload was blocked." : String(
+        localized: "syra.uploads.toasts.oneDone",
+        defaultValue: "Upload finished.",
+      )
       selected = none
       file.release()
       title = ""
@@ -95,12 +97,16 @@ public struct AudioUpload: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .md) {
-      TextField($title, "Title").disabled(busy)
-      Button(selected?.name ?? "Choose audio")
+      TextField($title, String(localized: "syra.common.title", defaultValue: "Title"))
+      .disabled(busy)
+      Button(
+        selected?.name ??
+          String(localized: "syra.uploads.pick", defaultValue: "Choose audio files"),
+      )
       .style(.subtle)
       .disabled(busy)
       .onPress { task { await choose() } }
-      Button("Upload")
+      Button(String(localized: "syra.uploads.submit", count: 1, defaultValue: "Upload 1 file"))
       .disabled(busy || selected == none || title.trimmed().isEmpty)
       .onPress { task { await upload() } }
       if !status.isEmpty { Text(status).liveRegion(.polite) }

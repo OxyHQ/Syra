@@ -41,8 +41,19 @@ struct CreatePlaylistScreen: View {
         title: String(localized: "syra.sidebar.createPlaylist", defaultValue: "Create playlist"),
       ) {
         VStack(spacing: .md) {
-          TextField($name, "Name").maxLength(100)
-          TextField($details, "Description").maxLength(500)
+          TextField(
+            $name,
+            String(localized: "syra.createPlaylist.namePlaceholder", defaultValue: "Playlist name"),
+          )
+          .maxLength(100)
+          TextField(
+            $details,
+            String(
+              localized: "syra.createPlaylist.descriptionPlaceholder",
+              defaultValue: "Description",
+            ),
+          )
+          .maxLength(500)
           Button("Create private playlist")
           .disabled(busy || name.trimmed().isEmpty)
           .onPress { task { await create() } }

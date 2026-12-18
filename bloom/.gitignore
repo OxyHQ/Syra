@@ -3,3 +3,5 @@ node_modules/
 listener/HomeAbout.bloom
 */assets/brand/
 */locales/
+
+shared/lib/SyraKit/English.web.bloom

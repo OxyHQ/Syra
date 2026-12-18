@@ -110,9 +110,17 @@ final class Playback {
     } catch {
       if requested == attempt && owner == AccountScope.shared.key {
         resolving = false
-        notice = "Could not play this item. Try again."
+        notice = String(
+          localized: "syra.common.playbackFailed",
+          defaultValue: "Could not start playback",
+        )
       }
     }
+  }
+
+  func enqueue(_ track: Media, next: Bool) {
+    if current == none { return }
+    if next { items.insert(track, at: index + 1) } else { items.append(track) }
   }
 
   func advance(_ delta: Int) {

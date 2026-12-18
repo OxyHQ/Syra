@@ -26,7 +26,13 @@ struct TrackList: View {
             Button(Icon(.play))
             .iconOnly()
             .shape(.circle)
-            .label("Play \(item.title)")
+            .label(
+              String(
+                localized: "syra.common.playItem",
+                args: ["title": item.title],
+                defaultValue: "Play {title}",
+              ),
+            )
             .onPress {
               if let at = items.firstIndex(where: { $0.kind == item.kind && $0.id == item.id }) {
                 task { await Playback.shared.play(items, at: at) }
@@ -71,7 +77,8 @@ struct Shelf: View {
         EmptyState("Could not load \(title)")
         .action(Button(String.common(.retry)).onPress { task { await load() } })
       } else if items.isEmpty {
-        Text("Nothing here yet").foreground(.muted)
+        Text(String(localized: "syra.state.empty_state", defaultValue: "Nothing to show"))
+        .foreground(.muted)
       } else {
         if kind == .album || kind == .artist || kind == .podcast {
           Covers(items: items)

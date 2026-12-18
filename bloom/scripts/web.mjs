@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 import { HEAD_MARKER, ROOT_MARKER } from '../../packages/frontend/seo/document';
 import { PAGES } from '../../packages/frontend/seo/pages';
 
+import { checkWebBudget } from './budget.mjs';
+
 const listener = resolve(import.meta.dir, '../listener');
 const frontend = resolve(import.meta.dir, '../../packages/frontend');
 const dist = join(listener, '.bloom/dist/web');
@@ -81,3 +83,6 @@ if (!source.includes('name="robots"')) {
     source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
   );
 }
+
+checkWebBudget('listener', dist);
+checkWebBudget('studio', studio);

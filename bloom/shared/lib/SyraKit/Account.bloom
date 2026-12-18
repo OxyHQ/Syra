@@ -14,7 +14,11 @@ public struct AccountGate: View {
     } else {
       EmptyState(title)
       .description("Sign in with your Oxy account to continue.")
-      .action(Button("Sign in").onPress { session.account.openSignIn() })
+      .action(
+        Button(String(localized: "syra.common.signIn", defaultValue: "Sign in")).onPress {
+          session.account.openSignIn()
+        },
+      )
     }
   }
 }

@@ -1,0 +1,197 @@
+import OxyHost
+import Routes
+import SyraKit
+
+/// A write belongs to the listener who opened the detail. Keep the current
+/// decoder running while the server confirms a queue or playlist edit.
+struct TrackActions: View {
+  let track: Media
+  @State private var busy = false
+  @State private var message = ""
+  @State private var choosing = false
+  @State private var lists: [Media] = []
+
+  func enqueue(_ position: String) async {
+    guard !busy, syra.account.isSignedIn else { return }
+    busy = true
+    defer { busy = false }
+    let owner = AccountScope.shared.key
+    let ref = jsonObject(["kind": String.encode("track"), "id": String.encode(track.id)])
+    let body = jsonObject(
+      ["refs": Array.encode([ref], { $0 }), "position": String.encode(position)],
+    )
+    do {
+      _ = try await syra.client().send(.post, "queue/add", json: body)
+      guard owner == AccountScope.shared.key else { return }
+      Playback.shared.enqueue(track, next: position == "next")
+      message = String(localized: "syra.home.toasts.addedToQueue", defaultValue: "Added to queue")
+    } catch {
+      message = String(
+        localized: "syra.home.toasts.addToQueueFailed",
+        defaultValue: "Could not add to queue",
+      )
+    }
+  }
+
+  func choose() async {
+    guard !busy, let user = syra.account.session.userId else { return }
+    busy = true
+    message = ""
+    defer { busy = false }
+    do {
+      let doc = try await syra.client().get("playlists", as: JSONValue.self)
+      lists = editablePlaylists(doc, user: user, api: syra.base)
+      choosing = true
+    } catch {
+      message = String(
+        localized: "syra.addToPlaylist.loadError",
+        defaultValue: "Could not load playlists",
+      )
+    }
+  }
+
+  func add(_ playlist: Media) async {
+    guard !busy, validKey(playlist.id), syra.account.isSignedIn else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let body = jsonObject(["trackIds": Array.encode([track.id], { String.encode($0) })])
+      _ = try await syra.client().send(.post, "playlists/\(playlist.id)/tracks", json: body)
+      choosing = false
+      message = "\(String(localized: "syra.common.success",defaultValue:"Success")) · \(playlist.title)"
+    } catch { message = "Could not confirm the change. Check the playlist before retrying." }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .sm) {
+      if syra.account.isSignedIn {
+        Button(String(localized: "syra.listener.playNext", defaultValue: "Play next"))
+        .style(.subtle)
+        .disabled(busy)
+        .onPress { task { await enqueue("next") } }
+        Button(String(localized: "syra.listener.addQueue", defaultValue: "Add to queue"))
+        .style(.subtle)
+        .disabled(busy)
+        .onPress { task { await enqueue("last") } }
+        if choosing {
+          ForEach(lists) {
+            list in
+            Button(list.title).style(.subtle).disabled(busy).onPress { task { await add(list) } }
+          }
+          if lists.isEmpty {
+            Button(
+              String(localized: "syra.addToPlaylist.create", defaultValue: "Create a new playlist"),
+            )
+            .onPress { push(href: "/create-playlist") }
+          }
+          Button(String(localized: "syra.common.cancel", defaultValue: "Cancel"))
+          .style(.plain)
+          .disabled(busy)
+          .onPress { choosing = false }
+        } else {
+          Button(
+            String(localized: "syra.trackActions.addToPlaylist", defaultValue: "Add to playlist"),
+          )
+          .style(.subtle)
+          .disabled(busy)
+          .onPress { task { await choose() } }
+        }
+        if !message.isEmpty { Text(message).liveRegion(.polite) }
+      }
+      TrackLyrics(track: track)
+    }
+  }
+}
+
+struct TrackLyrics: View {
+  let track: Media
+  @State private var shown = false
+  @State private var busy = false
+  @State private var lyrics: JSONValue? = none
+  @State private var failure = ""
+
+  func toggle() async {
+    if shown {
+      shown = false
+      return
+    }
+    shown = true
+    if busy || lyrics != none { return }
+    busy = true
+    defer { busy = false }
+    failure = ""
+    do {
+      let data = try await syra.client().get("lyrics/\(track.id)", as: JSONValue.self)
+      lyrics = payload(data)
+    } catch {
+      failure = HTTPError.cast(error)?.status == 404 ? String(
+        localized: "syra.lyrics.unavailable",
+        defaultValue: "No lyrics available",
+      ) : String(
+        localized: "syra.listener.lyricsFailed",
+        defaultValue: "Lyrics could not be loaded.",
+      )
+    }
+  }
+
+  func seek(_ seconds: Double) {
+    let playback = Playback.shared
+    if playback.current?.kind == .track &&
+      playback.current?.id == track.id, let player = playback.player {
+      player.seek(to: seconds)
+      player.play()
+    } else {
+      task { await playback.play([track], at: 0, start: seconds) }
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .xs) {
+      Button(String(localized: "syra.listener.lyrics", defaultValue: "Lyrics"))
+      .style(.subtle)
+      .onPress { task { await toggle() } }
+      if shown {
+        if busy { ProgressView().label(String.common(.loading)) }
+        if !failure.isEmpty { Text(failure).liveRegion(.polite) }
+        if let data = lyrics {
+          if let lines = data["lines"]?.array, !lines.isEmpty {
+            ForEach(lines) {
+              line in
+              if let text = line["text"]?.string, !text.isEmpty {
+                if data["synced"]?.bool == true, let time = line["timeMs"]?.number, time >= 0.0 {
+                  Button(text)
+                  .style(.plain)
+                  .label(
+                    String(
+                      localized: "syra.listener.seekLyric",
+                      args: ["line": text],
+                      defaultValue: "Play from {line}",
+                    ),
+                  )
+                  .onPress { seek(time / 1000.0) }
+                } else {
+                  Text(text)
+                }
+              }
+            }
+          } else {
+            Text(
+              data["plain"]?.string ??
+                String(localized: "syra.lyrics.unavailable", defaultValue: "No lyrics available"),
+            )
+          }
+          if let source = data["source"]?.string {
+            Text(
+              String(
+                localized: "syra.listener.lyricsSource",
+                args: ["source": source],
+                defaultValue: "Source {source}",
+              ),
+            )
+            .font(.caption1)
+          }
+        }
+      }
+    }
+  }
+}
