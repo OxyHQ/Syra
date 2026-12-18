@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { Script } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
@@ -201,23 +202,86 @@ describe('served head', () => {
     expect(body.match(/<meta name="twitter:description"/g)).toHaveLength(1);
   });
 
-  it('serves the home text visible, as the app keeps drawing it', async () => {
+  it('serves the complete public home even on an OAuth return', async () => {
     const { body } = await get('/?code=abc');
     expect(body).toContain(`<div id="root">${homeHtml}</div>`);
-    expect(body).not.toContain('seo-prerender-hide');
-    expect(body).not.toContain('display:none');
+  });
+});
+
+describe('first paint', () => {
+  it.each(sitemapPages())(
+    'guards %s before its body, with readable HTML by default',
+    async (path) => {
+      const { body } = await get(path);
+      const head = body.split('</head>')[0];
+      expect(head).toContain('<script id="syra-boot">');
+      expect(head).toMatch(/#root > #syra-intro\s*\{[^}]*display: flex/);
+      expect(head).toMatch(/html\[data-syra-boot\] #root > #syra-intro\s*\{\s*display: none/);
+      expect(head).not.toMatch(/<html[^>]*data-syra-boot/);
+      expect(body).toContain('<div id="root"><div id="syra-intro">');
+      expect(body).toContain('<nav');
+    },
+  );
+
+  // Execute the very script the worker sends, with downloads and the first
+  // React commit controlled independently.
+  function boot() {
+    const attributes = new Set<string>();
+    const listeners = new Map<string, (event?: unknown) => void>();
+    const timer = jest.fn();
+    class ScriptElement {
+      defer = true;
+      constructor(public src: string) {}
+    }
+    const document = {
+      documentElement: {
+        setAttribute: (name: string) => attributes.add(name),
+        removeAttribute: (name: string) => attributes.delete(name),
+      },
+      addEventListener: listeners.set.bind(listeners),
+      removeEventListener: listeners.delete.bind(listeners),
+      getElementById: jest.fn().mockReturnValue({}),
+    };
+    const code = shell.match(/<script id="syra-boot">([\s\S]+?)<\/script>/)?.[1];
+    if (!code) throw new Error('Missing web boot script');
+    new Script(code).runInNewContext({
+      document,
+      HTMLScriptElement: ScriptElement,
+      setTimeout: timer,
+    });
+    return {
+      guarded: () => attributes.has('data-syra-boot'),
+      failed: (src: string) => listeners.get('error')?.({ target: new ScriptElement(src) }),
+      loaded: () => listeners.get('DOMContentLoaded')?.(),
+      committed: () => document.getElementById.mockReturnValue(null),
+      timer,
+    };
+  }
+
+  it('keeps the text out of a slow download and a successful app startup', () => {
+    const page = boot();
+    page.failed('/oxy-sw-register.js');
+    expect(page.guarded()).toBe(true);
+    expect(page.timer).not.toHaveBeenCalled();
+    page.committed();
+    page.loaded();
+    expect(page.guarded()).toBe(false);
+    expect(page.timer).not.toHaveBeenCalled();
   });
 
-  it('hides the other prerenders in JS browsers but keeps them for crawlers', async () => {
-    const { body } = await get('/browse');
-    expect(body).toContain('#syra-intro{display:none!important}');
-    expect(body).toContain(
-      '<noscript><style>#syra-intro{display:flex!important}</style></noscript>',
-    );
-    // Style must appear before <body (in <head>).
-    const styleIdx = body.indexOf('<style id="seo-prerender-hide">');
-    expect(styleIdx).toBeGreaterThan(body.indexOf('<head>'));
-    expect(styleIdx).toBeLessThan(body.indexOf('<body'));
+  it('restores the static document when an Expo bundle fails', () => {
+    const page = boot();
+    page.failed('/_expo/static/js/web/entry-hash.js');
+    expect(page.guarded()).toBe(false);
+  });
+
+  it('recovers when scripts finish but the app fails to mount', () => {
+    const page = boot();
+    page.loaded();
+    expect(page.guarded()).toBe(true);
+    expect(page.timer).toHaveBeenCalledTimes(1);
+    page.timer.mock.calls[0][0]();
+    expect(page.guarded()).toBe(false);
   });
 });
 
