@@ -28,6 +28,13 @@ struct CreatorForm: View {
   @State private var details = ""
   @State private var release = ""
   @State private var coverId = ""
+  @State private var author = ""
+  @State private var language = "en"
+  @State private var categories = ""
+  @State private var serial = false
+  @State private var explicit = false
+  @State private var generated = false
+  @State private var visibility = "private"
   @State private var status = ""
   @State private var busy = false
 
@@ -76,11 +83,30 @@ struct CreatorForm: View {
       } else if kind == "artist" {
         fields = ["name": title, "bio": text]
       } else {
-        fields = ["title": title, "description": text, "visibility": String.encode("private")]
+        fields = [
+          "title": title,
+          "description": text,
+          "visibility": String.encode(visibility),
+          "type": String.encode(serial ? "serial" : "episodic"),
+          "explicit": Bool.encode(explicit),
+          "aiGenerated": Bool.encode(generated),
+        ]
+        let names = categories
+          .components(separatedBy: ",")
+          .map { $0.trimmed() }
+          .filter { !$0.isEmpty }
+        if !names.isEmpty { fields["categories"] = Array.encode(names, { String.encode($0) }) }
+        if !author.trimmed().isEmpty { fields["author"] = String.encode(author.trimmed()) }
+        if !language.trimmed().isEmpty { fields["language"] = String.encode(language.trimmed()) }
+        if !coverId.isEmpty { fields["image"] = String.encode(coverId) }
       }
       let response = try await client.send(.post, path, json: jsonObject(fields))
       let result = payload(try response.json())
-      if kind == "show", let id = result["id"]?.string {
+      if kind == "show" {
+        guard let id = result["id"]?.string, validKey(id) else {
+          status = "Could not confirm creation. Check Studio before retrying."
+          return
+        }
         replace(href: "/podcasts/\(percentEncoded(id))")
       } else {
         replace(href: "/music")
@@ -97,16 +123,45 @@ struct CreatorForm: View {
           defaultValue: "Title",
         ),
       )
+      .disabled(busy)
       if kind == "album" {
-        TextField($release, "Release date (YYYY-MM-DD)")
+        TextField($release, "Release date (YYYY-MM-DD)").disabled(busy)
+      } else {
+        TextField($details, kind == "artist" ? "Bio" : "Description").disabled(busy)
+      }
+      if kind == "show" {
+        TextField($author, "Author").disabled(busy)
+        TextField($language, "Language code").disabled(busy)
+        TextField($categories, "Categories separated by commas").disabled(busy)
+        Toggle($serial).label("Serial show").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Toggle($generated).label("AI-generated content").disabled(busy)
+        Text("Who can listen?").font(.headline)
+        ForEach(["private", "unlisted", "public"]) {
+          value in
+          Button(value == visibility ? "✓ \(value)" : value)
+          .style(.subtle)
+          .disabled(busy || value == visibility)
+          .onPress { visibility = value }
+        }
+        if visibility == "public" {
+          Text("Anyone can find and listen to this podcast.")
+        } else if visibility == "unlisted" {
+          Text("Anyone with the link can listen.")
+        } else {
+          Text("Only you can listen.")
+        }
+      }
+      if kind == "show" || kind == "album" {
         Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
         .style(.subtle)
         .disabled(busy)
         .onPress { task { await artwork() } }
-      } else {
-        TextField($details, kind == "artist" ? "Bio" : "Description")
+        if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
       }
-      Button(action).disabled(busy || name.trimmed().isEmpty).onPress { task { await submit() } }
+      Button(kind == "show" ? "Create \(visibility) podcast" : action)
+      .disabled(busy || name.trimmed().isEmpty)
+      .onPress { task { await submit() } }
       if !status.isEmpty { Text(status).liveRegion(.polite) }
     }
   }

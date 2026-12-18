@@ -13,6 +13,31 @@ final class Playback {
   var items: [Media] = []
   var index = 0
   var order: [Int] = []
+  private var playingQueue = false
+  private var updatingPosition = false
+
+  var queuePending: Bool {
+    resolving || updatingPosition
+  }
+
+  func ownsQueue(_ saved: SavedQueue) -> Bool {
+    guard playingQueue, items.count == saved.items.count else { return false }
+    for i in 0..<items.count {
+      if items[i].id != saved.items[i].id || items[i].kind != saved.items[i].kind { return false }
+    }
+    return true
+  }
+
+  /// A successful edit moves the cursor with the same occurrence. Keep the
+  /// running decoder and its playhead, even when another row has the same id.
+  func acceptEdit(_ before: SavedQueue, after: SavedQueue) {
+    guard ownsQueue(before), !queuePending, after.current >= 0, after.current
+      < after.items.count, after.items[after.current].id ==
+      current?.id, after.items[after.current].kind == current?.kind else { return }
+    items = after.items
+    index = after.current
+    order = playbackOrder(items.count, startingAt: index, shuffle: shuffle)
+  }
   var shuffle = false
   var repeatMode = "off"
 
@@ -93,6 +118,8 @@ final class Playback {
     player = none
     items = []
     order = []
+    playingQueue = false
+    updatingPosition = false
     restoreModes()
     resolving = false
     index = 0
@@ -104,6 +131,8 @@ final class Playback {
     at position: Int,
     start: Double = 0.0,
     continuing: Bool = false,
+    fromQueue: Bool = false,
+    resume: Bool = true,
   ) async {
     guard position >= 0, position < list.count else { return }
     let item = list[position]
@@ -114,6 +143,7 @@ final class Playback {
     }
     AudioSession.shared.setMuted(false)
     attempt += 1
+    updatingPosition = false
     let requested = attempt
     let owner = AccountScope.shared.key
     notice = ""
@@ -140,6 +170,7 @@ final class Playback {
       player?.keepAlive(false)
       LiveSession.shared.leave()
       let next = VideoPlayer(url: source)
+      if !continuing { playingQueue = fromQueue }
       items = list
       index = position
       if !continuing || order.count != list.count {
@@ -152,9 +183,19 @@ final class Playback {
       player = next
       next.keepAlive(true)
       recorded = false
-      lastSave = start > 0.0 ? start : item.resume
+      lastSave = start > 0.0 || !resume ? start : item.resume
       if lastSave > 0.0 { next.seek(to: lastSave) }
       next.play()
+      if playingQueue && syra.account.isSignedIn {
+        updatingPosition = true
+        let body = jsonObject(["index": Int.encode(position)])
+        do { _ = try await syra.client().send(.put, "queue/current", json: body) } catch {
+          if requested == attempt && owner == AccountScope.shared.key {
+            notice = "Could not save the queue position."
+          }
+        }
+        if requested == attempt { updatingPosition = false }
+      }
     } catch {
       if requested == attempt && owner == AccountScope.shared.key {
         resolving = false

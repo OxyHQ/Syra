@@ -3,7 +3,7 @@ import SyraKit
 struct NewShowScreen: View {
   var body: some View {
     CreatorPage(title: "New podcast") {
-      CreatorForm(path: "podcasts", action: "Create private podcast", kind: "show")
+      CreatorForm(path: "podcasts", action: "Create podcast", kind: "show")
     }
   }
 }

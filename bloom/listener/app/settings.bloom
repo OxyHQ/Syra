@@ -14,6 +14,16 @@ struct SettingsScreen: View {
         Button(String(localized: "syra.common.signIn", defaultValue: "Sign in"))
         .onPress { syra.account.openSignIn() }
       }
+      InterfacePreferences()
+      if syra.account.isSignedIn { ProfilePrivacy() }
+      Button(String(localized: "syra.listener.queue", defaultValue: "Queue"))
+      .style(.plain)
+      .onPress { push(href: "/library/queue") }
+      Text("Syra Studio").link("https://studio.syra.fm/")
+      Text(String(localized: "syra.settings.about.terms", defaultValue: "Terms of Service"))
+      .link("https://oxy.so/transparency/legal/terms/")
+      Text(String(localized: "syra.settings.about.privacyPolicy", defaultValue: "Privacy Policy"))
+      .link("https://oxy.so/transparency/legal/privacy/")
       Button(
         String(localized: "syra.copyright.title", defaultValue: "Report copyright infringement"),
       )

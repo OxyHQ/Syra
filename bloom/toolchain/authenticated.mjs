@@ -34,7 +34,13 @@ export async function authenticated(browser) {
     duration: 75,
     source: 'syra',
     podcastTitle: podcast.title,
+    chapters: { url: 'https://publisher.test/chapters.json?show=1', type: 'application/json' },
+    transcripts: [
+      { url: 'https://publisher.test/script', type: 'text/plain', language: 'es' },
+      { url: 'file:///unavailable', type: 'text/plain' },
+    ],
   };
+  let chapterReads = 0;
   const likes = new Set();
   const history = [];
   let progress;
@@ -43,9 +49,29 @@ export async function authenticated(browser) {
   let target;
   const published = [];
   const requests = [];
+  const deletions = [];
+  const show = {
+    ...podcast,
+    description: 'Short',
+    source: 'syra',
+    status: 'active',
+    visibility: 'private',
+    ownerOxyUserId: user.id,
+  };
   const queue = [];
+  const file = { ...track, kind: 'upload', title: 'My recording' };
+  const listContext = { type: 'album', id: 'first' };
+  let savedQueue = { current: 2, tracks: [track, file, track], context: listContext };
+  const queueChanges = [];
   const edits = [];
   const jobs = [];
+  const privacy = {
+    profileVisibility: 'public',
+    showContactInfo: false,
+    showOnlineStatus: true,
+    hiddenWords: ['fixture'],
+  };
+  const privacyEdits = [];
   const playlists = [
     { id: 'read-only', name: 'Other', ownerOxyUserId: 'other' },
     { id: 'mine', name: 'Favourites', ownerOxyUserId: user.id },
@@ -78,6 +104,23 @@ export async function authenticated(browser) {
         if (path === '/users/me') return { json: user };
         return;
       }
+      if (origin === 'https://publisher.test') {
+        assert.equal(req.url(), 'https://publisher.test/chapters.json?show=1');
+        assert.equal(method, 'GET');
+        assert.equal(headers.authorization, undefined);
+        assert.equal(headers.cookie, undefined);
+        chapterReads++;
+        return {
+          json: {
+            chapters: [
+              { startTime: -2 },
+              { startTime: 0, title: 'Opening' },
+              { startTime: 9, title: 'Interview' },
+              { startTime: 76 },
+            ],
+          },
+        };
+      }
       if (origin === 'https://storage.test') {
         assert.equal(method, 'PUT');
         assert.equal(path, `/${target.uploadId}`);
@@ -99,16 +142,37 @@ export async function authenticated(browser) {
           queue.push(edit.position);
           return { json: { queue: { current: 0, tracks: [track] }, added: 1 } };
         }
+        case 'GET /api/profile/settings/me':
+          return { json: { data: { oxyUserId: user.id, privacy } } };
+        case 'PUT /api/profile/settings': {
+          const patch = req.postDataJSON();
+          if (failWrite) return { status: 400, json: { error: 'rejected' } };
+          privacyEdits.push(patch);
+          Object.assign(privacy, patch.privacy);
+          return { json: { data: { oxyUserId: user.id, privacy } } };
+        }
         case 'GET /api/queue':
           return {
-            json: {
-              tracks: queue.map(() => track),
-              current: 0,
-              total: queue.length,
-              previous: [],
-              next: [],
-            },
+            json: { ...savedQueue, total: savedQueue.tracks.length, previous: [], next: [] },
           };
+        case 'PUT /api/queue/current':
+          savedQueue.current = req.postDataJSON().index;
+          return { json: { queue: savedQueue, currentIndex: savedQueue.current } };
+        case 'PUT /api/queue': {
+          const edit = req.postDataJSON();
+          queueChanges.push(edit);
+          if (failWrite) return { status: 400, json: { error: 'refused' } };
+          assert.deepEqual(edit.context, listContext);
+          savedQueue = {
+            current: edit.current,
+            context: edit.context,
+            tracks: edit.refs.map((ref) => (ref.kind === 'track' ? track : file)),
+          };
+          return { json: { queue: savedQueue } };
+        }
+        case 'DELETE /api/queue/clear':
+          savedQueue = { current: -1, tracks: [] };
+          return { status: 204 };
         case 'GET /api/playlists':
           return { json: { playlists } };
         case 'POST /api/playlists/mine/tracks':
@@ -171,6 +235,7 @@ export async function authenticated(browser) {
                 .map(({ fields }) => ({ id: 'private', kind: 'upload', title: fields.title })),
             },
           };
+        case 'GET /api/uploads/song/stream':
         case 'GET /api/uploads/private/stream':
           return { json: { url: 'https://media.test/private.wav' } };
         case 'GET /api/artists/me':
@@ -199,14 +264,39 @@ export async function authenticated(browser) {
           published.push({ path, fields: req.postDataJSON() });
           return { json: { ok: true } };
         case 'GET /api/podcasts/mine':
-          return { json: { data: requests.length ? [podcast] : [] } };
+          return {
+            json: { data: requests.length && !deletions.includes('show') ? [podcast] : [] },
+          };
         case 'POST /api/podcasts':
           requests.push(req.postDataJSON());
           return { json: { data: podcast } };
         case 'GET /api/podcasts/show':
           return {
-            json: { data: { podcast: { ...podcast, description: 'Short' }, episodes: [episode] } },
+            json: {
+              data: { podcast: show, episodes: deletions.includes('episode') ? [] : [episode] },
+            },
           };
+        case 'GET /api/podcasts/other':
+        case 'GET /api/podcasts/removed':
+        case 'GET /api/podcasts/rss': {
+          const id = path.split('/').at(-1);
+          const entry = {
+            ...show,
+            id,
+            visibility: 'public',
+            source: id === 'rss' ? 'rss' : 'syra',
+            status: id === 'removed' ? 'removed' : 'active',
+            ownerOxyUserId: id === 'other' ? 'other' : user.id,
+          };
+          return { json: { data: { podcast: entry, episodes: [episode] } } };
+        }
+        case 'DELETE /api/episodes/episode':
+          if (failWrite) return { status: 409, json: { error: 'Cannot delete' } };
+          deletions.push(episode.id);
+          return { json: { data: { id: episode.id, podcastId: show.id } } };
+        case 'DELETE /api/podcasts/show':
+          deletions.push(show.id);
+          return { json: { data: { id: show.id, episodesDeleted: 0 } } };
         case 'GET /api/podcasts/show/generations':
           return { json: { data: jobs } };
         case 'POST /api/podcasts/show/episodes/generate':
@@ -236,6 +326,18 @@ export async function authenticated(browser) {
     await button('Choose audio files').click();
     await (await chooser).setFiles({ name: 'clip.wav', mimeType: 'audio/wav', buffer: audio });
     const before = published.length;
+    if (purpose === 'episode') {
+      const prior = target;
+      await page.getByPlaceholder('Description').fill('Episode notes');
+      await page.getByPlaceholder('Season').fill('2');
+      await page.getByPlaceholder('Episode number').fill('1.5');
+      await button('Upload 1 file').click();
+      await visible('Enter a positive whole episode number.');
+      assert.equal(target, prior, 'invalid metadata must stop before presign');
+      await page.getByPlaceholder('Episode number').fill('3');
+      await button('bonus').click();
+      await page.getByRole('switch', { name: 'Explicit content' }).click();
+    }
     if (purpose === 'locker') {
       failWrite = true;
       await button('Upload 1 file').click();
@@ -302,10 +404,52 @@ export async function authenticated(browser) {
     await button('Repeat · One song').click();
     await button('Shuffle · On').click();
     await button('Repeat · Off').waitFor();
-    console.log('PASS queue persistence, editor permissions and synchronized lyric seeking');
+    await button('Play My recording').click();
+    await played('private.wav');
+    await button('Move up 2').click();
+    await button('Remove 2').waitFor();
+    assert.deepEqual(queueChanges.at(-1), {
+      current: 0,
+      context: listContext,
+      refs: [
+        { kind: 'upload', id: 'song' },
+        { kind: 'track', id: 'song' },
+        { kind: 'track', id: 'song' },
+      ],
+    });
+    await played('private.wav');
+    assert.equal(await button('Remove 1').count(), 0);
+    failWrite = true;
+    await button('Remove 2').click();
+    await visible('Check your connection and try again.');
+    assert.equal(savedQueue.tracks.length, 3);
+    failWrite = false;
+    await page.reload();
+    await button('Remove 2').click();
+    await button('Move down 2').waitFor();
+    await button('Move up 3').waitFor({ state: 'detached' });
+    assert.equal(savedQueue.tracks.length, 2);
+    await button('Clear queue').click();
+    await button('Cancel').click();
+    assert.equal(savedQueue.tracks.length, 2);
+    await button('Clear queue').click();
+    await button('Confirm').click();
+    await visible('Nothing to show');
+    assert.equal(savedQueue.tracks.length, 0);
+    console.log(
+      'PASS queue reorder, duplicates, failed edit, clear, modes, playlist permissions and lyrics',
+    );
     await page.goto(`${listener}/episode/episode`);
     await button('Play').click();
     await played('episode.wav');
+    assert.equal(chapterReads, 0);
+    await button('Chapters').click();
+    await button('0:09 · Interview').click();
+    await played('episode.wav', 8);
+    assert.equal(chapterReads, 1);
+    assert.equal(await page.getByText(/Untitled chapter/).count(), 0);
+    assert.equal(await page.getByText('View transcript').count(), 0);
+    await visible('Transcript (es)');
     const slider = page.locator('.bl-slider-track').first();
     await slider.waitFor();
     const box = await slider.boundingBox();
@@ -320,7 +464,9 @@ export async function authenticated(browser) {
     await page.reload();
     await button('Resume').click();
     await played('episode.wav', progress.positionSec - 1);
-    console.log('PASS signed episode, seek, save and resume on reload');
+    console.log(
+      'PASS signed episode, isolated chapters, transcript, seek, save and resume on reload',
+    );
     await page.goto(`${listener}/library`);
     await button('Play First episode').click();
     await played('episode.wav', progress.positionSec - 1);
@@ -331,6 +477,32 @@ export async function authenticated(browser) {
     await played('private.wav');
     assert.deepEqual(history, [{ trackId: 'song' }]);
     await page.goto(`${listener}/settings`);
+    await button('Private').click();
+    failWrite = true;
+    await button('Save').click();
+    await visible('Failed to update privacy settings.');
+    assert.equal(privacy.profileVisibility, 'public');
+    failWrite = false;
+    await button('Save').click();
+    await visible('Success');
+    assert.deepEqual(privacyEdits, [{ privacy: { profileVisibility: 'private' } }]);
+    await page.reload();
+    await button('Private').waitFor();
+    assert.ok(await button('Private').isDisabled());
+    assert.ok(await button('Save').isDisabled());
+    await button('Light').click();
+    await button('Language').click();
+    await button('Español').click();
+    await button('Idioma').waitFor();
+    await page.reload();
+    await button('Idioma').waitFor();
+    assert.ok(await button('Claro').isDisabled());
+    await button('Oscuro').click();
+    await button('Idioma').click();
+    await button('English').click();
+    await button('Language').waitFor();
+    assert.ok(await button('Dark').isDisabled());
+    console.log('PASS scoped privacy changes, refusal and persisted appearance and language');
     await button('Log out').click();
     await button('Sign in').waitFor();
     await page.goto(`${listener}/library/liked`);
@@ -343,13 +515,37 @@ export async function authenticated(browser) {
     await button('New podcast').click();
     await page.getByPlaceholder('Title').fill(podcast.title);
     await page.getByPlaceholder('Description').fill('Show notes');
+    await page.getByPlaceholder('Author').fill('Host');
+    await page.getByPlaceholder('Language code').fill('es');
+    await page.getByPlaceholder('Categories separated by commas').fill('Music, , Arts ');
+    await page.getByRole('switch', { name: 'Serial show' }).click();
+    await button('unlisted').click();
+    await visible('Anyone with the link can listen.');
+    await button('private').click();
     await button('Create private podcast').click();
     await page.waitForURL(`${studio}/podcasts/show`);
     assert.deepEqual(requests, [
-      { title: podcast.title, description: 'Show notes', visibility: 'private' },
+      {
+        title: podcast.title,
+        description: 'Show notes',
+        visibility: 'private',
+        type: 'serial',
+        author: 'Host',
+        language: 'es',
+        categories: ['Music', 'Arts'],
+        explicit: false,
+        aiGenerated: false,
+      },
     ]);
     await button('Upload episode').click();
-    await upload('episode', '/api/podcasts/show/episodes');
+    await upload('episode', '/api/podcasts/show/episodes', {
+      description: 'Episode notes',
+      season: 2,
+      episodeNumber: 3,
+      episodeType: 'bonus',
+      explicit: true,
+      aiGenerated: false,
+    });
     await page.goto(`${studio}/`);
     await visible(podcast.title);
     await page.getByText(podcast.title, { exact: true }).first().click();
@@ -381,7 +577,52 @@ export async function authenticated(browser) {
     assert.equal(requests.length, 2);
     assert.ok(await button('Generate episode').isEnabled());
     console.log(
-      'PASS private locker, rejected PUT, Studio track, private show, episode and generation',
+      'PASS private locker, rejected PUT, Studio track, private show, episode metadata and generation',
+    );
+    for (const id of ['other', 'removed', 'rss']) {
+      await page.goto(`${studio}/podcasts/${id}`);
+      await visible(episode.title);
+      for (const action of [
+        'Delete show',
+        'Delete episode First episode',
+        'Generate episode',
+        'Upload episode',
+      ]) {
+        assert.equal(await button(action).count(), 0);
+      }
+      assert.equal(await button('Copy RSS link').count(), id === 'other' ? 1 : 0);
+      for (const destination of ['upload', 'generate']) {
+        await page.goto(`${studio}/podcasts/${id}/${destination}`);
+        await visible('You cannot edit this show.');
+        assert.equal(await button('Choose audio files').count(), 0);
+        assert.equal(await button('Generate episode').count(), 0);
+      }
+    }
+    await page.goto(`${studio}/podcasts/show`);
+    await button('Delete show').click();
+    await visible('Delete “Test radio”?');
+    await button('Cancel').click();
+    assert.equal(await button('Copy RSS link').count(), 0);
+    assert.deepEqual(deletions, []);
+    failWrite = true;
+    await button('Delete episode First episode').click();
+    await button('Delete forever').click();
+    await visible('Could not confirm deletion. Refresh before retrying.');
+    assert.deepEqual(deletions, []);
+    failWrite = false;
+    await page.reload();
+    await button('Delete episode First episode').click();
+    await visible('Delete “First episode”?');
+    await button('Delete forever').click();
+    await visible('Episode deleted.');
+    assert.equal(await button('Delete episode First episode').count(), 0);
+    await button('Delete show').click();
+    await button('Delete forever').click();
+    await page.waitForURL(`${studio}/`);
+    await visible('No podcasts yet');
+    assert.deepEqual(deletions, ['episode', 'show']);
+    console.log(
+      'PASS Studio ownership, direct links, RSS, cancellation, refused and confirmed deletions',
     );
   } catch (error) {
     console.warn((await page.locator('body').innerText()).slice(0, 300), failures);

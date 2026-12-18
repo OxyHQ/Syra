@@ -100,3 +100,10 @@ test("shuffling keeps the selected index and every occurrence") {
   #expect(order.count == 4)
   for i in 0..<4 { #expect(order.contains(i)) }
 }
+
+test("moderation excludes the host, listeners, duplicates and invalid speaker IDs") {
+  let rows = try JSON.parse(
+    "[{\"userId\":\"h\",\"role\":\"host\"},{\"userId\":\"h\",\"role\":\"speaker\"},{\"userId\":\"speaker\",\"role\":\"speaker\"},{\"userId\":\"speaker\",\"role\":\"speaker\"},{\"userId\":\"listener\",\"role\":\"listener\"},{\"userId\":\"/\",\"role\":\"speaker\"},{\"role\":\"speaker\"}]",
+  )
+  #expect(removableSpeakers(rows.array ?? [], host: "h") == ["speaker"])
+}

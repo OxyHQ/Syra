@@ -77,6 +77,16 @@ public struct Rooms: View {
       } else {
         Button("Sign in to go live").onPress { session.account.openSignIn() }
       }
+      if LiveSession.shared.role == "host" && !LiveSession.shared.speakers.isEmpty {
+        Text("Speakers").font(.headline)
+        ForEach(LiveSession.shared.speakers) { id in
+          Text(id)
+          Button("Move to audience")
+          .style(.subtle)
+          .label("Move \(id) to audience")
+          .onPress { LiveSession.shared.demote(id) }
+        }
+      }
       Button("Refresh").style(.subtle).disabled(busy).onPress { task { await refresh() } }
       if busy { ProgressView().label(String.common(.loading)) }
       if !message.isEmpty { Text(message).liveRegion(.polite) }

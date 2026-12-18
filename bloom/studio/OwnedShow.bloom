@@ -1,0 +1,44 @@
+import OxyHost
+import SyraKit
+
+/// Mirror Studio's ownership check, including direct links to authoring forms.
+/// The service still checks permissions on every write.
+func ownsShow(_ value: JSONValue, id: String, user: String?) -> Bool {
+  guard let owner = user, !owner.isEmpty, value["id"]?.string ==
+    id, value["ownerOxyUserId"]?.string == owner, value["source"]?.string ==
+    "syra", let status = value["status"]?.string else { return false }
+  return status == "active" || status == "unavailable"
+}
+
+struct OwnedShow: View {
+  let id: String
+  let content: View
+  @State private var allowed = false
+  @State private var checked = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      if allowed {
+        content
+      } else if checked {
+        EmptyState("You cannot edit this show.")
+      } else {
+        ProgressView()
+      }
+    }
+    .task(id: "\(id)/\(studio.account.isSignedIn)") {
+      guard studio.account.isSignedIn else { return }
+      allowed = false
+      checked = false
+      defer { checked = true }
+      guard validKey(id), let user = studio.account.session.userId else { return }
+      if let body = try? await studio
+        .client()
+        .get("podcasts/\(id)", as: JSONValue.self), let value = payload(
+        body,
+      )["podcast"], studio.account.session.userId == user {
+        allowed = ownsShow(value, id: id, user: user)
+      }
+    }
+  }
+}

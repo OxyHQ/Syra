@@ -5,9 +5,7 @@ struct GenerateEpisodeScreen: View {
   let id: String
 
   var body: some View {
-    CreatorPage(title: "Generate episode") {
-      if validKey(id) { GenerationForm(id: id) } else { EmptyState("Invalid show") }
-    }
+    CreatorPage(title: "Generate episode") { OwnedShow(id: id) { GenerationForm(id: id) } }
   }
 }
 

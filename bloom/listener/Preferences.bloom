@@ -1,0 +1,279 @@
+import OxyHost
+import SyraKit
+
+/// Keep Syra's dark default on a fresh install. An explicit choice of System
+/// follows the OS instead and survives the next launch.
+func listenerAppearance() -> Appearance {
+  let store = KeyValueStore(name: "syra.appearance")
+  let appearance = Appearance(store: store)
+  if store.string("mode") == none { appearance.setMode(.dark) }
+  return appearance
+}
+
+let theme = listenerAppearance()
+
+struct InterfacePreferences: View {
+  private let appearance = theme
+  @State private var languagesOpen = false
+
+  func languageName(_ tag: String) -> String {
+    switch tag {
+    case "en-US":
+      return "English"
+    case "es-ES":
+      return "Español"
+    case "it-IT":
+      return "Italiano"
+    case "fr-FR":
+      return "Français"
+    case "de-DE":
+      return "Deutsch"
+    case "pt-BR":
+      return "Português (Brasil)"
+    case "zh-CN":
+      return "简体中文"
+    case "hi-IN":
+      return "हिन्दी"
+    case "ar-SA":
+      return "العربية"
+    case "bn-BD":
+      return "বাংলা"
+    case "ru-RU":
+      return "Русский"
+    case "ja-JP":
+      return "日本語"
+    case "ur-PK":
+      return "اردو"
+    case "id-ID":
+      return "Bahasa Indonesia"
+    case "tr-TR":
+      return "Türkçe"
+    case "ca-ES":
+      return "Català"
+    default:
+      return tag
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .sm) {
+      Text(String(localized: "syra.settings.preferences.colorMode", defaultValue: "Color mode"))
+      .font(.headline)
+      Button(String(localized: "syra.settings.options.system", defaultValue: "System"))
+      .style(.subtle)
+      .disabled(appearance.mode == .system)
+      .onPress { appearance.setMode(.system) }
+      Button(String(localized: "syra.settings.options.light", defaultValue: "Light"))
+      .style(.subtle)
+      .disabled(appearance.mode == .light)
+      .onPress { appearance.setMode(.light) }
+      Button(String(localized: "syra.settings.options.dark", defaultValue: "Dark"))
+      .style(.subtle)
+      .disabled(appearance.mode == .dark)
+      .onPress { appearance.setMode(.dark) }
+      Button(String(localized: "syra.settings.preferences.language", defaultValue: "Language"))
+      .onPress { languagesOpen = !languagesOpen }
+      if languagesOpen {
+        ForEach(
+          [
+            "en-US",
+            "es-ES",
+            "it-IT",
+            "fr-FR",
+            "de-DE",
+            "pt-BR",
+            "zh-CN",
+            "hi-IN",
+            "ar-SA",
+            "bn-BD",
+            "ru-RU",
+            "ja-JP",
+            "ur-PK",
+            "id-ID",
+            "tr-TR",
+            "ca-ES",
+          ],
+        ) {
+          tag in
+          Button(languageName(tag))
+          .style(.plain)
+          .disabled(Locale.current.languageCode == Locale(identifier: tag).languageCode)
+          .onPress {
+            KeyValueStore(name: "syra.appearance").set(tag, for: "language")
+            Locale.prefer(Locale(identifier: tag))
+            languagesOpen = false
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Never substitute a public profile for an unavailable account response.
+/// Only the changed fields are sent, so editing visibility cannot erase the
+/// viewer's lists, notifications or settings from another device.
+struct ProfilePrivacy: View {
+  @State private var visibility = ""
+  @State private var contact = false
+  @State private var online = false
+  @State private var original: JSONValue? = none
+  @State private var busy = false
+  @State private var failed = false
+  @State private var saved = false
+
+  func install(_ data: JSONValue, confirmed: Bool = false) {
+    guard let owner = syra.account.session.userId, data["oxyUserId"]?.string ==
+      owner, let privacy = data["privacy"], let profile = privacy["profileVisibility"]?.string, [
+      "public",
+      "private",
+      "followers_only",
+    ].contains(
+      profile,
+    ), let showContact = privacy["showContactInfo"]?.bool, let showOnline = privacy["showOnlineStatus"]?.bool else {
+      failed = true
+      return
+    }
+    visibility = profile
+    contact = showContact
+    online = showOnline
+    original = privacy
+    failed = false
+    saved = confirmed
+  }
+
+  func load() async {
+    guard !busy, syra.account.isSignedIn else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let result = try await syra.client().get("profile/settings/me", as: JSONValue.self)
+      install(payload(result))
+    } catch { failed = true }
+  }
+
+  func changes() -> [String: JSONValue] {
+    var fields: [String: JSONValue] = [:]
+    guard let prior = original else { return fields }
+    if visibility != prior["profileVisibility"]?.string {
+      fields["profileVisibility"] = String.encode(visibility)
+    }
+    if contact != prior["showContactInfo"]?.bool {
+      fields["showContactInfo"] = Bool.encode(contact)
+    }
+    if online != prior["showOnlineStatus"]?.bool {
+      fields["showOnlineStatus"] = Bool.encode(online)
+    }
+    return fields
+  }
+
+  func save() async {
+    guard !busy, syra.account.isSignedIn else { return }
+    let fields = changes()
+    if fields.isEmpty { return }
+    busy = true
+    defer { busy = false }
+    saved = false
+    do {
+      let result = try await syra
+        .client()
+        .send(.put, "profile/settings", json: jsonObject(["privacy": jsonObject(fields)]))
+      let data = payload(try result.json())
+      let privacy = data["privacy"]
+      if privacy?["profileVisibility"]?.string == visibility &&
+        privacy?["showContactInfo"]?.bool == contact &&
+        privacy?["showOnlineStatus"]?.bool == online {
+        install(data, confirmed: true)
+      } else {
+        failed = true
+      }
+    } catch { failed = true }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .sm) {
+      Text(String(localized: "syra.settings.groups.privacy", defaultValue: "Privacy & data"))
+      .font(.headline)
+      if busy { ProgressView().label(String.common(.loading)) }
+      if original != none {
+        Text(
+          String(
+            localized: "syra.settings.privacy.profileVisibility",
+            defaultValue: "Profile visibility",
+          ),
+        )
+        Button(String(localized: "syra.common.private", defaultValue: "Private"))
+        .style(.subtle)
+        .disabled(busy || visibility == "private")
+        .onPress { visibility = "private" }
+        Button(String(localized: "syra.settings.options.followers", defaultValue: "Followers"))
+        .style(.subtle)
+        .disabled(busy || visibility == "followers_only")
+        .onPress { visibility = "followers_only" }
+        Button(String(localized: "syra.common.public", defaultValue: "Public"))
+        .style(.subtle)
+        .disabled(busy || visibility == "public")
+        .onPress { visibility = "public" }
+        HStack(alignment: .center) {
+          Text(
+            String(
+              localized: "syra.settings.privacy.showContactInfo",
+              defaultValue: "Show contact info",
+            ),
+          )
+          .grow()
+          Toggle($contact)
+          .label(
+            String(
+              localized: "syra.settings.privacy.showContactInfo",
+              defaultValue: "Show contact info",
+            ),
+          )
+          .disabled(busy)
+        }
+        HStack(alignment: .center) {
+          Text(
+            String(
+              localized: "syra.settings.privacy.showOnlineStatus",
+              defaultValue: "Show online status",
+            ),
+          )
+          .grow()
+          Toggle($online)
+          .label(
+            String(
+              localized: "syra.settings.privacy.showOnlineStatus",
+              defaultValue: "Show online status",
+            ),
+          )
+          .disabled(busy)
+        }
+        Button(String(localized: "syra.common.save", defaultValue: "Save"))
+        .disabled(busy || changes().isEmpty)
+        .onPress { task { await save() } }
+        if saved && changes().isEmpty {
+          Text(String(localized: "syra.common.success", defaultValue: "Success"))
+          .liveRegion(.polite)
+        }
+        if failed {
+          Text(
+            String(
+              localized: "syra.settings.alerts.privacyError",
+              defaultValue: "Failed to update privacy settings.",
+            ),
+          )
+          .liveRegion(.polite)
+        }
+      } else if failed {
+        Text(
+          String(
+            localized: "syra.common.retryHint",
+            defaultValue: "Check your connection and try again.",
+          ),
+        )
+        .liveRegion(.polite)
+        Button(String.common(.retry)).disabled(busy).onPress { task { await load() } }
+      }
+    }
+    .task { await load() }
+  }
+}

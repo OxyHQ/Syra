@@ -130,6 +130,8 @@ struct Detail: View {
           )
         } else if category == .podcast {
           TrackList(items: collection(data, kind: .episode, api: syra.base))
+        } else if category == .episode {
+          EpisodeExtras(episode: entry, data: data["episode"] ?? data)
         } else if category == .track {
           TrackActions(track: entry)
           Button(
