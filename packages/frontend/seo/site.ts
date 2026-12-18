@@ -17,6 +17,8 @@ export const SOURCE_URL = 'https://github.com/OxyHQ/Syra';
 export const MAKER = { prefix: 'Syra is made by ', name: 'Oxy', href: 'https://oxy.so/' };
 
 export const FOOTER_LINKS = [
+  { label: 'Built by Oxy', href: 'https://oxy.so/' },
+  { label: 'Mention', href: 'https://mention.org/' },
   { label: 'Privacy', href: 'https://oxy.so/transparency/legal/privacy/' },
   {
     label: 'Consumer Health Data Privacy',
