@@ -61,7 +61,6 @@ import { episodeNeedsResolvedSource } from './playback/episodeSource';
 import type { AttachResult } from './playback/attachSource.types';
 import type { PlayerEngine } from './playback/playerEngine';
 import { pickPlaybackMode, canPlayHlsNatively } from './playback/pickPlaybackMode';
-import { createWebHlsPlayer } from './playback/webHlsPlayer';
 import { isRealFinish } from './playback/isRealFinish';
 import { getCurrentMusicPreferences } from './musicPreferencesStore';
 import { castController } from '@/services/cast/castService';
@@ -785,6 +784,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     logger.debug('Playback mode selected', { mode });
 
     if (mode === 'hlsjs') {
+      // Only browsers without native HLS need this decoder. Keep it out of startup.
+      const { createWebHlsPlayer } = await import('./playback/webHlsPlayer');
       const engine = createWebHlsPlayer(audioUrl);
       engine.volume = get().volume;
       setupPlayerListeners(engine);

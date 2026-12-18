@@ -1,0 +1,19 @@
+import SyraKit
+import Routes
+
+struct LibraryScreen: View {
+  var body: some View {
+    Page(title: "Your library") {
+      AccountGate(session: syra, title: "Your library") {
+        VStack(alignment: .leading, spacing: .md) {
+          Button("Liked songs").onPress { push(href: "/library/liked") }
+          Button("Recently played").onPress { push(href: "/library/history") }
+          Button("Queue").onPress { push(href: "/library/queue") }
+          Button("Your uploads").onPress { push(href: "/library/uploads") }
+          Button("Create playlist").onPress { push(href: "/create-playlist") }
+          Shelf(title: "Playlists", path: "playlists", kind: .playlist)
+        }
+      }
+    }
+  }
+}

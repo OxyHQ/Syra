@@ -1,0 +1,135 @@
+import MediaParts
+import OxyHost
+import Routes
+import SyraKit
+
+/// Keep the decoder above the router. A delayed response may never replace a newer
+/// selection, or start sound after the signed-in listener has changed.
+@MainActor
+@Observable
+final class Playback {
+  static let shared = Playback()
+  var player: VideoPlayer? = none
+  var items: [Media] = []
+  var index = 0
+  var notice = ""
+  var resolving = false
+  private var attempt = 0
+
+  var current: Media? { index >= 0 && index < items.count ? items[index] : none }
+
+  func reset() {
+    attempt += 1
+    player?.pause()
+    player?.keepAlive(false)
+    player = none
+    items = []
+    resolving = false
+    index = 0
+    notice = ""
+  }
+
+  func play(_ list: [Media], at position: Int, start: Double = 0.0) async {
+    guard position >= 0, position < list.count else { return }
+    let item = list[position]
+    guard let path = item.stream else { return }
+    if !syra.account.isSignedIn && item.enclosure == none {
+      syra.account.openSignIn()
+      return
+    }
+    AudioSession.shared.setMuted(false)
+    attempt += 1
+    let requested = attempt
+    let owner = AccountScope.shared.key
+    notice = ""
+    resolving = true
+    do {
+      let address: String
+      if let external = item.enclosure {
+        address = external
+      } else {
+        let reply = try await syra.client().get(path, as: JSONValue.self)
+        address = payload(reply)["url"]?.string ?? ""
+      }
+      guard requested == attempt, owner == AccountScope.shared.key else { return }
+      resolving = false
+      guard !address.isEmpty, let source = URL.resolve(address, against: syra.base),
+        source.scheme == "https" || (source.scheme == "http" && source.host == "localhost") else {
+        notice = "Invalid audio address"
+        return
+      }
+      player?.pause()
+      player?.keepAlive(false)
+      let next = VideoPlayer(url: source)
+      items = list
+      index = position
+      player = next
+      next.keepAlive(true)
+      if start > 0.0 { next.seek(to: start) }
+      next.play()
+    } catch {
+      if requested == attempt && owner == AccountScope.shared.key {
+        resolving = false
+        notice = "Could not play this item. Try again."
+      }
+    }
+  }
+
+  func advance(_ delta: Int) {
+    let next = index + delta
+    if next >= 0 && next < items.count { task { await play(items, at: next) } }
+  }
+
+  func toggle() {
+    if player?.isPlaying == true { player?.pause() } else { player?.play() }
+  }
+}
+
+struct PlayerBar: View {
+  private let playback = Playback.shared
+
+  var body: some View {
+    VStack(spacing: .xs) {
+      if playback.resolving { ProgressView().label("Loading audio") }
+      if !playback.notice.isEmpty { Text(playback.notice).liveRegion(.polite) }
+      if let item = playback.current, let player = playback.player {
+        PlayerControls(item: item, player: player)
+      }
+    }
+    .padding(.horizontal, .md)
+    .background(.surface)
+  }
+}
+
+struct PlayerControls: View {
+  let item: Media
+  let player: VideoPlayer
+  private let playback = Playback.shared
+  @State private var preview: Double? = none
+
+  var body: some View {
+    Group {
+      Video(player: player)
+      .controls(.hidden)
+      .allowsPictureInPicture(false)
+      .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
+      .onEnded { playback.advance(1) }
+      .frame(height: .none)
+      .accessibilityHidden(true)
+      HStack(alignment: .center) {
+        Button(Icon(.skipBack)).style(.plain).iconOnly().label("Previous")
+        .disabled(playback.index == 0)
+        .onPress { playback.advance(-1) }
+        MiniPlayer(title: item.title, subtitle: item.byline, artwork: item.artwork,
+          playing: player.isPlaying, onPlayPause: { playback.toggle() },
+          onNext: playback.index + 1 < playback.items.count ? { playback.advance(1) } : none,
+          onExpand: { push(href: item.path) })
+      }
+      if player.duration > 0.0 {
+        Slider(Binding(get: preview ?? player.currentTime, set: { value in preview = value }), "Playback position")
+        .bounds(0.0, player.duration)
+        .onCommit { value in preview = none; player.seek(to: value) }
+      }
+    }
+  }
+}

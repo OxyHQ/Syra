@@ -1,0 +1,9 @@
+import SyraKit
+
+struct PodcastScreen: View {
+  let id: String
+
+  var body: some View {
+    Detail(id: id, category: .podcast, endpoint: "podcasts")
+  }
+}

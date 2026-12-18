@@ -1,0 +1,40 @@
+import { expect, test } from 'bun:test';
+import { resolve } from 'node:path';
+import { HOME_HEADING } from '../../packages/frontend/seo/home';
+import { PAGES } from '../../packages/frontend/seo/pages';
+
+const dist = resolve(import.meta.dir, '../listener/.bloom/dist/web');
+const worker = (await import(resolve(dist, '_worker.js'))).default;
+const shell = await Bun.file(resolve(dist, 'index.html')).text();
+const env = {
+  ASSETS: { fetch: async () => new Response(shell, { headers: { 'content-type': 'text/html' } }) },
+};
+async function visit(path) {
+  const response = await worker.fetch(new Request(new URL(path, 'https://syra.fm')), env);
+  return { status: response.status, html: await response.text() };
+}
+
+test('home exposes one canonical address and the same text before hydration', async () => {
+  const { status, html } = await visit('/?from=web');
+  expect(status).toBe(200);
+  expect(html).toContain(HOME_HEADING);
+  expect(html).toContain('data-bloom-origin-frame');
+  expect(html.match(/rel="canonical"/g)).toHaveLength(1);
+  expect(html).toContain('href="https://syra.fm/"');
+  expect(html).toContain('application/ld+json');
+});
+test('shared deep links exclude playback time from canonical metadata', async () => {
+  const { status, html } = await visit('/track/example?t=70');
+  expect(status).toBe(200);
+  expect(html).toContain('href="https://syra.fm/track/example"');
+  expect(html).not.toContain('?t=70');
+});
+test('private routes stay out of search and missing pages return 404', async () => {
+  const library = await visit('/library');
+  expect(library.status).toBe(200);
+  expect(library.html).toContain(PAGES['/library'].title);
+  expect(library.html).toContain('noindex');
+  const missing = await visit('/does-not-exist');
+  expect(missing.status).toBe(404);
+  expect(missing.html).toContain('noindex');
+});

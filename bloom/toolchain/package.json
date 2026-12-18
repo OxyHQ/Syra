@@ -1,0 +1,9 @@
+{
+  "name": "@syra/bloom-toolchain",
+  "private": true,
+  "dependencies": {
+    "@oxy.so/bloom-language-compiler": "2.8.0",
+    "@oxy.so/core": "7.93.0",
+    "@oxy.so/services": "17.4.1"
+  }
+}

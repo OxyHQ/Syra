@@ -1,0 +1,59 @@
+{
+  "name": "SyraStudio",
+  "app": {
+    "id": "fm.syra.studio",
+    "version": "1.2.0",
+    "displayName": "Syra Studio",
+    "schemes": ["syrastudio"],
+    "links": ["studio.syra.fm"],
+    "colorPreset": "purple",
+    "url": "https://studio.syra.fm",
+    "platforms": {
+      "android": 26,
+      "web": true
+    },
+    "permissions": ["so.oxy.permission.IDENTITY", "so.oxy.permission.DEVICE_SESSION"],
+    "queries": [
+      {
+        "provider": "so.oxy.commons.identity"
+      },
+      {
+        "provider": "so.oxy.commons.dev.identity"
+      },
+      {
+        "provider": "so.oxy.commons.devicesession"
+      },
+      {
+        "provider": "so.oxy.commons.dev.devicesession"
+      },
+      {
+        "provider": "so.oxy.accounts.devicesession"
+      },
+      {
+        "provider": "so.oxy.accounts.dev.devicesession"
+      }
+    ]
+  },
+  "config": {
+    "api": {
+      "debug": "http://localhost:4120/api",
+      "release": "https://api.syra.fm/api"
+    },
+    "clientId": "oxy_dk_3b5d68c224b7eaf690b2f682fb60399b31e5c7ab87c66181"
+  },
+  "dependencies": {
+    "Bloom": "3.0.0",
+    "BloomUI": {
+      "path": "../toolchain/node_modules/@oxy.so/bloom-language-compiler/ui"
+    },
+    "OxyCore": {
+      "path": "../toolchain/node_modules/@oxy.so/core"
+    },
+    "OxyServices": {
+      "path": "../toolchain/node_modules/@oxy.so/services"
+    },
+    "SyraShared": {
+      "path": "../shared"
+    }
+  }
+}

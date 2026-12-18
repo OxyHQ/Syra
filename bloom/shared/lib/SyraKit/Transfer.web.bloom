@@ -1,0 +1,5 @@
+import AudioWeb
+
+func sendAudio(_ file: PickedDocument, _ target: JSONValue, size: Int) async throws -> Bool {
+  try await uploadBlob(file.url.absoluteString, JSON.stringify(target))
+}

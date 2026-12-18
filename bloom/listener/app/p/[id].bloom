@@ -1,0 +1,9 @@
+import SyraKit
+
+struct ArtistScreen: View {
+  let id: String
+
+  var body: some View {
+    Detail(id: id, category: .artist, endpoint: "p")
+  }
+}

@@ -1,0 +1,9 @@
+import SyraKit
+
+struct LiveScreen: View {
+  var body: some View {
+    Page(title: "Live") {
+      Shelf(title: "Live rooms", path: "rooms", kind: .room, query: ["status": "live"])
+    }
+  }
+}

@@ -1,0 +1,35 @@
+import SyraKit
+
+test("catalog and private files with the same id use different signed streams") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let track = jsonObject(["id": String.encode("42"), "title": String.encode("Sunrise"), "isAvailable": Bool.encode(true)])
+  let file = jsonObject(["id": String.encode("42"), "title": String.encode("Sunrise"), "kind": String.encode("upload")])
+  #expect(media(track, as: .track, api: base)?.stream == "stream/42")
+  #expect(media(file, as: .track, api: base)?.stream == "uploads/42/stream")
+  #expect(media(track, as: .episode, api: base)?.stream == "podcasts/episodes/42/stream")
+}
+
+test("unavailable and copyright-removed tracks never get a play control") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let missing = jsonObject(["id": String.encode("42"), "title": String.encode("Track")])
+  let removed = jsonObject(["id": String.encode("42"), "title": String.encode("Track"), "isAvailable": Bool.encode(true), "copyrightRemoved": Bool.encode(true)])
+  #expect(media(missing, as: .track, api: base) == none)
+  #expect(media(removed, as: .track, api: base) == none)
+}
+
+test("radio has no empty seedId for a user station and rejects malformed deep links") {
+  #expect(stationQuery(["user"])?["seedType"] == "user")
+  #expect(stationQuery(["user"])?["seedId"] == none)
+  #expect(stationQuery(["artist", "23"])?["seedId"] == "23")
+  #expect(stationQuery(["artist"]) == none)
+  #expect(stationQuery(["track", "../playlists"]) == none)
+  #expect(stationQuery(["private", "23"]) == none)
+}
+
+test("a catalogue cover resolves against the API while an external podcast cover stays external") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  #expect(cover("cover", api: base) == "https://api.syra.fm/api/images/cover")
+  #expect(cover("/api/images/42", api: base) == "https://api.syra.fm/api/images/42")
+  #expect(cover("https://example.org/episode.png", api: base) == "https://example.org/episode.png")
+  #expect(cover("../private", api: base) == none)
+}

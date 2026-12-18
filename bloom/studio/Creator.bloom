@@ -1,0 +1,103 @@
+import Routes
+import SyraKit
+
+struct CreatorPage: View {
+  let title: String
+  let content: View
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: .lg) {
+        SyraToolbar(session: studio, title: title)
+        AccountGate(session: studio, title: "Syra Studio") {
+          content
+        }
+      }
+      .padding(.lg)
+      .frame(width: .full)
+    }
+    .documentTitle("\(title) · Syra Studio")
+    .documentMeta("robots", "noindex")
+  }
+}
+
+/// A write runs only on a press. In particular, never retry a lost response
+/// to a create or an episode generation automatically.
+struct CreatorForm: View {
+  let path: String
+  let action: String
+  let kind: String
+  @State private var name = ""
+  @State private var details = ""
+  @State private var release = ""
+  @State private var coverId = ""
+  @State private var status = ""
+  @State private var busy = false
+
+  func artwork() async {
+    busy = true
+    defer { busy = false }
+    let client = studio.client()
+    do {
+      let selected = try await DocumentPicker.pick([.image])
+      guard let file = selected.first else { return }
+      defer { file.release() }
+      let response = try await client.upload(.post, "images/upload", file: file.url,
+        name: file.name, field: "image", mimeType: file.mimeType ?? "image/jpeg")
+      let body = payload(try response.json())
+      coverId = body["id"]?.string ?? ""
+    } catch { status = "Cover upload failed." }
+  }
+
+  func submit() async {
+    guard !busy, !name.trimmed().isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    let client = studio.client()
+    let title = String.encode(name.trimmed())
+    let text = String.encode(details.trimmed())
+    var fields: [String: JSONValue] = [:]
+    do {
+      if kind == "album" {
+        let artist = payload(try await client.get("artists/me", as: JSONValue.self))
+        guard let id = artist["id"]?.string, !coverId.isEmpty, !release.isEmpty else {
+          status = "Select cover art and a release date for your artist profile."
+          return
+        }
+        fields = ["title": title, "artistId": String.encode(id), "coverArt": String.encode(coverId), "releaseDate": String.encode(release)]
+      } else if kind == "artist" {
+        fields = ["name": title, "bio": text]
+      } else if kind == "generation" {
+        fields = ["topic": title]
+        if !details.trimmed().isEmpty { fields["notes"] = text }
+      } else {
+        fields = ["title": title, "description": text, "visibility": String.encode("private")]
+      }
+      let response = try await client.send(.post, path, json: jsonObject(fields))
+      let result = payload(try response.json())
+      if kind == "show", let id = result["id"]?.string {
+        replace(href: "/podcasts/\(percentEncoded(id))")
+      } else if kind == "generation" {
+        status = "Generation requested."
+        name = ""
+        details = ""
+      } else {
+        replace(href: "/music")
+      }
+    } catch { status = "Could not confirm the change. Check Studio before retrying." }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      TextField($name, kind == "artist" ? "Artist name" : kind == "generation" ? "Topic" : "Title")
+      if kind == "album" {
+        TextField($release, "Release date (YYYY-MM-DD)")
+        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art").style(.subtle).disabled(busy)
+        .onPress { task { await artwork() } }
+      } else {
+        TextField($details, kind == "generation" ? "Notes" : kind == "artist" ? "Bio" : "Description")
+      }
+      Button(action).disabled(busy || name.trimmed().isEmpty).onPress { task { await submit() } }
+      if !status.isEmpty { Text(status).liveRegion(.polite) }
+    }
+  }
+}

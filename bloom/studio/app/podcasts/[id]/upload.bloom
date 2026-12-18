@@ -1,0 +1,10 @@
+import SyraKit
+
+struct UploadEpisodeScreen: View {
+  let id: String
+  var body: some View {
+    CreatorPage(title: "Upload episode") {
+      if validKey(id) { AudioUpload(session: studio, purpose: "episode", show: id) } else { EmptyState("Invalid show") }
+    }
+  }
+}

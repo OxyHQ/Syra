@@ -1,0 +1,3 @@
+extern native "AudioAndroid" {
+  @extern("syraPutAudio") public func syraPutAudio(_ file: String, _ url: String, _ mime: String, _ size: Int) async throws -> Bool
+}

@@ -1,0 +1,47 @@
+import SyraKit
+
+struct SearchScreen: View {
+  let q: String?
+  @State private var text = ""
+  @State private var results: JSONValue? = none
+  @State private var loading = false
+  @State private var failed = false
+  @State private var submitted = ""
+
+  func search(_ query: String, cancelled: () -> Bool) async {
+    results = none
+    failed = false
+    loading = !query.isEmpty
+    if query.isEmpty { return }
+    do {
+      let reply = try await syra.client().get("search", as: JSONValue.self, query: ["q": query])
+      if !cancelled() { results = reply }
+    } catch {
+      if !cancelled() { failed = true }
+    }
+    if !cancelled() { loading = false }
+  }
+
+  var body: some View {
+    Page(title: String.common(.search)) {
+      HStack(alignment: .center) {
+        TextField($text, "Music, artists and podcasts").grow().onSubmit { submitted = text.trimmed() }
+        Button(String.common(.search)).onPress { submitted = text.trimmed() }
+      }
+      if loading { ProgressView().label(String.common(.loading)) }
+      if failed { EmptyState("Search failed").action(Button(String.common(.retry)).onPress { task { await search(submitted, cancelled: { false }) } }) }
+      if let result = results {
+        if payload(result)["counts"]?["total"]?.int == 0 { EmptyState("No results") }
+        TrackList(items: collection(result, kind: .track, api: syra.base))
+        TrackList(items: collection(result, kind: .album, api: syra.base))
+        TrackList(items: collection(result, kind: .artist, api: syra.base))
+        TrackList(items: collection(result, kind: .playlist, api: syra.base))
+        TrackList(items: collection(result, kind: .podcast, api: syra.base))
+        TrackList(items: collection(result, kind: .episode, api: syra.base))
+        TrackList(items: collection(result, kind: .user, api: syra.base))
+      }
+    }
+    .task(id: q ?? "") { text = q ?? ""; submitted = q ?? "" }
+    .task(id: submitted) { await search(submitted, cancelled: { Task.isCancelled }) }
+  }
+}

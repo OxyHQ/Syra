@@ -1,0 +1,3 @@
+@worker extern module "./transfer" {
+  public func uploadBlob(_ address: String, _ target: String) async throws -> Bool
+}

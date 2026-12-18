@@ -1,0 +1,16 @@
+import OxyHost
+import Routes
+
+struct SettingsScreen: View {
+  var body: some View {
+    Page(title: "Settings") {
+      if syra.account.isSignedIn {
+        Button("Manage account").onPress { syra.account.openMenu() }
+        Button("Sign out").style(.subtle).onPress { task { await syra.account.signOut() } }
+      } else {
+        Button("Sign in").onPress { syra.account.openSignIn() }
+      }
+      Button("Report copyright infringement").style(.plain).onPress { push(href: "/copyright/report") }
+    }
+  }
+}

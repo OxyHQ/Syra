@@ -1,0 +1,9 @@
+import SyraKit
+
+struct AlbumScreen: View {
+  let id: String
+
+  var body: some View {
+    Detail(id: id, category: .album, endpoint: "albums")
+  }
+}

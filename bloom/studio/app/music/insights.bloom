@@ -1,0 +1,29 @@
+import OxyHost
+import SyraKit
+import Routes
+
+struct InsightsScreen: View {
+  @State private var result: JSONValue? = none
+  @State private var failed = false
+
+  var body: some View {
+    CreatorPage(title: "Insights") {
+      VStack(alignment: .leading, spacing: .md) {
+        if let data = result {
+          Text("Last 30 days").font(.title2)
+          Text("\(data["totalPlays"]?.int ?? 0) plays")
+          Text("\(data["monthlyListeners"]?.int ?? 0) listeners")
+          Text("\(data["followers"]?.int ?? 0) followers")
+        }
+        if failed { Text("Could not load Insights.").liveRegion(.polite) }
+        else if result == none { ProgressView() }
+      }
+    }
+    .task(id: studio.account.isSignedIn) {
+      guard studio.account.isSignedIn else { return }
+      do {
+        result = payload(try await studio.client().get("artists/me/insights", as: JSONValue.self, query: ["period": "30days"]))
+      } catch { failed = true }
+    }
+  }
+}

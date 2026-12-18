@@ -1,0 +1,12 @@
+import SyraKit
+import Routes
+
+struct LikedScreen: View {
+  var body: some View {
+    Page(title: "Your library") {
+      AccountGate(session: syra, title: "Liked songs") {
+        Shelf(title: "Liked songs", path: "library/tracks", kind: .track)
+      }
+    }
+  }
+}

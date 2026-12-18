@@ -1,0 +1,11 @@
+import SyraKit
+
+struct BrowseScreen: View {
+  var body: some View {
+    Page(title: "Browse") {
+      Shelf(title: "Tracks", path: "tracks", kind: .track)
+      Shelf(title: "Albums", path: "albums", kind: .album)
+      Shelf(title: "Artists", path: "artists", kind: .artist)
+    }
+  }
+}

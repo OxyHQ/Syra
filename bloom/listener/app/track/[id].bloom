@@ -1,0 +1,10 @@
+import SyraKit
+
+struct TrackScreen: View {
+  let id: String
+  let t: String?
+
+  var body: some View {
+    Detail(id: id, category: .track, endpoint: "tracks", start: Double(t ?? "") ?? 0.0)
+  }
+}

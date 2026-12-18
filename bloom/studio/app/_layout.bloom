@@ -1,0 +1,21 @@
+import BuildConfig
+import OxyAccountSheet
+import OxyHost
+import Routes
+import SyraKit
+
+let studio = SyraSession(clientId: BuildConfig.clientId, api: BuildConfig.api)
+
+struct RootLayout: View {
+  var body: some View {
+    OxyAccountSheet(account: studio.account) {
+      NavigationStack(root: Route.home, tabs: [
+        Tab(route: Route.home, title: "Podcasts", icon: "mic"),
+        Tab(route: Route.music, title: "Music", icon: "music2"),
+        Tab(route: Route.live, title: "Live", icon: "headphone")
+      ]) { route in PerAccount { RouteScreen(route: route) } }
+    }
+    .colorScope(.dark)
+    .task { await studio.account.start() }
+  }
+}

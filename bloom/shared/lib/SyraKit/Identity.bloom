@@ -1,0 +1,21 @@
+/// HTTPClient encodes each path component itself. Reject delimiters before
+/// interpolation, even when the route was opened from an external link.
+public func validKey(_ value: String) -> Bool {
+  !value.isEmpty && value != "." && value != ".." && !value.contains("/") && !value.contains("\\")
+}
+
+public func stationQuery(_ seed: [String]) -> [String: String]? {
+  guard let kind = seed.first else { return none }
+  if kind == "user" { return seed.count == 1 ? ["seedType": "user"] : none }
+  let supported = ["artist", "album", "track", "playlist", "genre", "mood"]
+  guard seed.count == 2, supported.contains(kind), validKey(seed[1]) else { return none }
+  return ["seedType": kind, "seedId": seed[1]]
+}
+
+public func radioDevice() -> String {
+  let storage = KeyValueStore(name: "syra")
+  if let id = storage.string("deviceId") { return id }
+  let created = SecureRandom.hex(byteCount: 16)
+  storage.set(created, for: "deviceId")
+  return created
+}

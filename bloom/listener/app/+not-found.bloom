@@ -1,0 +1,8 @@
+import Routes
+
+struct NotFound: View {
+  let path: [String]
+  var body: some View {
+    EmptyState("Page not found").action(Button("Home").onPress { replace(Route.home) })
+  }
+}

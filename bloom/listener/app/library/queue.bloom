@@ -1,0 +1,12 @@
+import SyraKit
+import Routes
+
+struct QueueScreen: View {
+  var body: some View {
+    Page(title: "Your library") {
+      AccountGate(session: syra, title: "Queue") {
+        Shelf(title: "Queue", path: "queue", kind: .track)
+      }
+    }
+  }
+}

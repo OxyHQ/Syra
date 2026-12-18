@@ -1,0 +1,34 @@
+import OxyHost
+import Routes
+import SyraKit
+
+struct ShowScreen: View {
+  let id: String
+  @State private var show: Media? = none
+  @State private var episodes: [Media] = []
+  @State private var failed = false
+
+  var body: some View {
+    CreatorPage(title: show?.title ?? "Podcast") {
+      VStack(alignment: .leading, spacing: .md) {
+        if let entry = show {
+          MediaLabel(item: entry)
+          Button("Upload episode").onPress { push(href: "\(entry.path)/upload") }
+          Button("Generate episode").style(.subtle).onPress { push(href: "\(entry.path)/generate") }
+          ForEach(episodes) { episode in MediaLabel(item: episode) }
+        } else if failed { EmptyState("Show unavailable") }
+        else { ProgressView() }
+      }
+    }
+    .task(id: "\(id)/\(studio.account.isSignedIn)") {
+      guard studio.account.isSignedIn else { return }
+      guard validKey(id) else { failed = true; return }
+      do {
+        let body = payload(try await studio.client().get("podcasts/\(id)", as: JSONValue.self))
+        if let value = body["podcast"] { show = media(value, as: .podcast, api: studio.base) }
+        episodes = collection(body, kind: .episode, api: studio.base)
+        failed = body["podcast"] == none
+      } catch { failed = true }
+    }
+  }
+}

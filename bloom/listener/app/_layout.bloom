@@ -1,0 +1,30 @@
+import BuildConfig
+import OxyAccountSheet
+import OxyHost
+import Routes
+import SyraKit
+
+let syra = SyraSession(clientId: BuildConfig.clientId, api: BuildConfig.api)
+
+struct RootLayout: View {
+  var body: some View {
+    OxyAccountSheet(account: syra.account) {
+      VStack(spacing: .none) {
+        NavigationStack(root: Route.home, tabs: [
+          Tab(route: Route.home, title: "Home", icon: "home"),
+          Tab(route: Route.browse, title: "Browse", icon: "music2"),
+          Tab(route: Route.search(q: none), title: "Search", icon: "search"),
+          Tab(route: Route.library, title: "Library", icon: "playList")
+        ]) { route in
+          PerAccount { RouteScreen(route: route) }
+        }
+        .flex("1")
+        PlayerBar()
+      }
+      .flex("1")
+    }
+    .colorScope(.dark)
+    .task { Browser.removeServedFrame(); await syra.account.start() }
+    .onChange(of: AccountScope.shared.key) { Playback.shared.reset() }
+  }
+}

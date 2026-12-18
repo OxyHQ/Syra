@@ -1,0 +1,13 @@
+import SyraKit
+import Routes
+
+struct UploadsScreen: View {
+  var body: some View {
+    Page(title: "Your library") {
+      AccountGate(session: syra, title: "Your uploads") {
+        Button("Upload").onPress { push(href: "/upload") }
+        Shelf(title: "Your uploads", path: "uploads", kind: .upload)
+      }
+    }
+  }
+}
