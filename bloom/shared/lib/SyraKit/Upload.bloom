@@ -1,7 +1,36 @@
+public func commaList(_ text: String) -> JSONValue? {
+  let values = text.components(separatedBy: ",").map { $0.trimmed() }.filter { !$0.isEmpty }
+  return values.isEmpty ? none : Array.encode(values, { String.encode($0) })
+}
+
+/// Capture the scoped client before opening the system picker. Cancellation
+/// leaves a previously selected cover intact.
+@MainActor
+public func chooseArtwork(_ session: SyraSession) async throws -> String? {
+  let client = session.client()
+  let files = try await DocumentPicker.pick([.image])
+  guard let file = files.first else { return none }
+  defer { file.release() }
+  let response = try await client.upload(
+    .post,
+    "images/upload",
+    file: file.url,
+    name: file.name,
+    field: "image",
+    mimeType: file.mimeType ?? "image/jpeg",
+  )
+  return payload(try response.json())["id"]?.string ?? ""
+}
+
 public struct AudioUpload: View {
   let session: SyraSession
   let purpose: String
   var show: String = ""
+  var artistId: String = ""
+  var albums: [Media] = []
+  @State private var albumId = ""
+  @State private var coverId = ""
+  @State private var genres = ""
   @State private var title = ""
   @State private var notes = ""
   @State private var episodeType = "full"
@@ -20,6 +49,22 @@ public struct AudioUpload: View {
   @State private var selected: PickedDocument? = none
   @State private var status = ""
   @State private var busy = false
+
+  func artwork() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      if let id = try await chooseArtwork(session) {
+        guard validKey(id) else {
+          status = "Cover upload failed."
+          return
+        }
+        coverId = id
+        status = ""
+      }
+    } catch { status = "Cover upload failed." }
+  }
 
   func choose() async {
     do {
@@ -54,11 +99,17 @@ public struct AudioUpload: View {
     do {
       if purpose == "track" {
         let artist = payload(try await client.get("artists/me", as: JSONValue.self))
-        guard let id = artist["id"]?.string else {
-          status = "Create your artist profile first."
+        guard let id = artist["id"]?.string, id == artistId, validKey(
+          id,
+        ), artist["uploadsDisabled"]?.bool != true else {
+          status = "This artist cannot upload music."
           return
         }
         fields["artistId"] = String.encode(id)
+        if !albumId.isEmpty { fields["albumId"] = String.encode(albumId) }
+        if !coverId.isEmpty { fields["coverArt"] = String.encode(coverId) }
+        if let list = commaList(genres) { fields["genre"] = list }
+        fields["isExplicit"] = Bool.encode(explicit)
         path = "tracks/upload"
       } else if purpose == "episode" && validKey(show) {
         if !season.trimmed().isEmpty {
@@ -124,6 +175,9 @@ public struct AudioUpload: View {
       selected = none
       file.release()
       title = ""
+      albumId = ""
+      coverId = ""
+      genres = ""
       notes = ""
       episodeType = "full"
       season = ""
@@ -137,6 +191,29 @@ public struct AudioUpload: View {
     VStack(alignment: .leading, spacing: .md) {
       TextField($title, String(localized: "syra.common.title", defaultValue: "Title"))
       .disabled(busy)
+      if purpose == "track" {
+        if !albums.isEmpty {
+          Text("Album").font(.headline)
+          Button("No album")
+          .style(.subtle)
+          .disabled(busy || albumId.isEmpty)
+          .onPress { albumId = "" }
+          ForEach(albums) {
+            album in
+            Button(albumId == album.id ? "✓ \(album.title)" : album.title)
+            .style(.subtle)
+            .disabled(busy || albumId == album.id)
+            .onPress { albumId = album.id }
+          }
+        }
+        TextField($genres, "Genres separated by commas").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
+        .style(.subtle)
+        .disabled(busy)
+        .onPress { task { await artwork() } }
+        if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
+      }
       if purpose == "episode" {
         TextField($notes, "Description").disabled(busy)
         TextField($season, "Season").disabled(busy)

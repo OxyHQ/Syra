@@ -27,6 +27,8 @@ struct CreatorForm: View {
   @State private var name = ""
   @State private var details = ""
   @State private var release = ""
+  @State private var recordLabel = ""
+  @State private var albumType = "album"
   @State private var coverId = ""
   @State private var author = ""
   @State private var language = "en"
@@ -39,23 +41,18 @@ struct CreatorForm: View {
   @State private var busy = false
 
   func artwork() async {
+    guard !busy else { return }
     busy = true
     defer { busy = false }
-    let client = studio.client()
     do {
-      let selected = try await DocumentPicker.pick([.image])
-      guard let file = selected.first else { return }
-      defer { file.release() }
-      let response = try await client.upload(
-        .post,
-        "images/upload",
-        file: file.url,
-        name: file.name,
-        field: "image",
-        mimeType: file.mimeType ?? "image/jpeg",
-      )
-      let body = payload(try response.json())
-      coverId = body["id"]?.string ?? ""
+      if let id = try await chooseArtwork(studio) {
+        guard validKey(id) else {
+          status = "Cover upload failed."
+          return
+        }
+        coverId = id
+        status = ""
+      }
     } catch { status = "Cover upload failed." }
   }
 
@@ -70,7 +67,12 @@ struct CreatorForm: View {
     do {
       if kind == "album" {
         let artist = payload(try await client.get("artists/me", as: JSONValue.self))
-        guard let id = artist["id"]?.string, !coverId.isEmpty, !release.isEmpty else {
+        guard let id = artist["id"]?.string, validKey(id), artist["uploadsDisabled"]?.bool !=
+          true else {
+          status = "This artist cannot upload music."
+          return
+        }
+        guard !coverId.isEmpty, !release.trimmed().isEmpty else {
           status = "Select cover art and a release date for your artist profile."
           return
         }
@@ -78,8 +80,11 @@ struct CreatorForm: View {
           "title": title,
           "artistId": String.encode(id),
           "coverArt": String.encode(coverId),
-          "releaseDate": String.encode(release),
+          "releaseDate": String.encode(release.trimmed()),
+          "type": String.encode(albumType),
+          "isExplicit": Bool.encode(explicit),
         ]
+        if !recordLabel.trimmed().isEmpty { fields["label"] = String.encode(recordLabel.trimmed()) }
       } else if kind == "artist" {
         fields = ["name": title, "bio": text]
       } else {
@@ -91,14 +96,13 @@ struct CreatorForm: View {
           "explicit": Bool.encode(explicit),
           "aiGenerated": Bool.encode(generated),
         ]
-        let names = categories
-          .components(separatedBy: ",")
-          .map { $0.trimmed() }
-          .filter { !$0.isEmpty }
-        if !names.isEmpty { fields["categories"] = Array.encode(names, { String.encode($0) }) }
         if !author.trimmed().isEmpty { fields["author"] = String.encode(author.trimmed()) }
         if !language.trimmed().isEmpty { fields["language"] = String.encode(language.trimmed()) }
-        if !coverId.isEmpty { fields["image"] = String.encode(coverId) }
+      }
+      if kind != "album" && !coverId.isEmpty { fields["image"] = String.encode(coverId) }
+      if let names = commaList(categories) {
+        let key = kind == "show" ? "categories" : kind == "artist" ? "genres" : "genre"
+        fields[key] = names
       }
       let response = try await client.send(.post, path, json: jsonObject(fields))
       let result = payload(try response.json())
@@ -126,6 +130,16 @@ struct CreatorForm: View {
       .disabled(busy)
       if kind == "album" {
         TextField($release, "Release date (YYYY-MM-DD)").disabled(busy)
+        TextField($recordLabel, "Record label").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Text("Release type").font(.headline)
+        ForEach(["album", "single", "ep", "compilation"]) {
+          option in
+          Button(albumType == option ? "✓ \(option)" : option)
+          .style(.subtle)
+          .disabled(busy || albumType == option)
+          .onPress { albumType = option }
+        }
       } else {
         TextField($details, kind == "artist" ? "Bio" : "Description").disabled(busy)
       }
@@ -151,14 +165,14 @@ struct CreatorForm: View {
         } else {
           Text("Only you can listen.")
         }
+      } else {
+        TextField($categories, "Genres separated by commas").disabled(busy)
       }
-      if kind == "show" || kind == "album" {
-        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
-        .style(.subtle)
-        .disabled(busy)
-        .onPress { task { await artwork() } }
-        if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
-      }
+      Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
+      .style(.subtle)
+      .disabled(busy)
+      .onPress { task { await artwork() } }
+      if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
       Button(kind == "show" ? "Create \(visibility) podcast" : action)
       .disabled(busy || name.trimmed().isEmpty)
       .onPress { task { await submit() } }

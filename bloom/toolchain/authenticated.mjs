@@ -49,6 +49,12 @@ export async function authenticated(browser) {
   let target;
   const published = [];
   const requests = [];
+  const cover = Buffer.from(
+    await Bun.file(new URL('../studio/assets/brand/icon.png', import.meta.url)).arrayBuffer(),
+  );
+  const music = [];
+  let disabled = false;
+  let covers = 0;
   const deletions = [];
   const show = {
     ...podcast,
@@ -239,7 +245,41 @@ export async function authenticated(browser) {
         case 'GET /api/uploads/private/stream':
           return { json: { url: 'https://media.test/private.wav' } };
         case 'GET /api/artists/me':
-          return { json: { id: 'artist' } };
+          return music.length
+            ? { json: { id: 'artist', uploadsDisabled: disabled } }
+            : { status: 404, json: {} };
+        case 'POST /api/artists/register':
+          music.push(req.postDataJSON());
+          return { json: { id: 'artist', name: 'Berlin' } };
+        case 'GET /api/artists/me/dashboard':
+          return {
+            json: {
+              artist: { id: 'artist', name: 'Berlin' },
+              totalTracks: 0,
+              totalAlbums: music.length - 1,
+            },
+          };
+        case 'GET /api/artists/me/insights':
+          return { json: { totalPlays: 5, monthlyListeners: 3, followers: 2 } };
+        case 'POST /api/images/upload': {
+          const bytes = req.postDataBuffer();
+          assert.ok(bytes.includes('name="image"'));
+          assert.ok(bytes.includes(cover));
+          covers++;
+          return { status: 201, json: { id: 'art' } };
+        }
+        case 'POST /api/albums':
+          music.push(req.postDataJSON());
+          return { status: 201, json: { id: 'album', ...req.postDataJSON() } };
+        case 'GET /api/artists/artist/albums':
+          return {
+            json: {
+              albums: [
+                { ...music[1], id: 'album' },
+                { title: 'Different artist', id: 'other-album', artistId: 'other' },
+              ],
+            },
+          };
         case 'POST /api/audio-uploads': {
           const fields = req.postDataJSON();
           assert.equal(fields.sizeBytes, audio.length);
@@ -320,6 +360,12 @@ export async function authenticated(browser) {
     );
   const submitted = (path) =>
     page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() !== 'OPTIONS');
+  async function artwork() {
+    const chooser = page.waitForEvent('filechooser');
+    await button('Choose cover art').click();
+    await (await chooser).setFiles({ name: 'cover.png', mimeType: 'image/png', buffer: cover });
+    await visible('Cover uploaded');
+  }
   async function upload(purpose, path, extra = {}) {
     await page.getByPlaceholder('Title').fill('Fixture');
     const chooser = page.waitForEvent('filechooser');
@@ -337,6 +383,14 @@ export async function authenticated(browser) {
       await page.getByPlaceholder('Episode number').fill('3');
       await button('bonus').click();
       await page.getByRole('switch', { name: 'Explicit content' }).click();
+    }
+    if (purpose === 'track') {
+      disabled = true;
+      const prior = target;
+      await button('Upload 1 file').click();
+      await visible('This artist cannot upload music.');
+      assert.equal(target, prior);
+      disabled = false;
     }
     if (purpose === 'locker') {
       failWrite = true;
@@ -510,7 +564,64 @@ export async function authenticated(browser) {
     assert.equal(await button('Play Forest Rain').count(), 0);
     console.log('PASS logout removes access to private library');
     await page.goto(`${studio}/music/upload`);
-    await upload('track', '/api/tracks/upload', { artistId: 'artist' });
+    await button('Register an artist').click();
+    await page.getByPlaceholder('Artist name').fill('Berlin');
+    await page.getByPlaceholder('Bio').fill('Instrumental');
+    await page.getByPlaceholder('Genres separated by commas').fill('Jazz, Rock');
+    await artwork();
+    await button('Register').click();
+    await visible('Berlin');
+    await button('New album').click();
+    await page.getByPlaceholder('Title').fill('Concert');
+    await page.getByPlaceholder('Release date (YYYY-MM-DD)').fill('2026-12-10');
+    await page.getByPlaceholder('Genres separated by commas').fill('Jazz');
+    await page.getByPlaceholder('Record label').fill('Local');
+    await button('ep').click();
+    await button('Create album').click();
+    await visible('Select cover art and a release date for your artist profile.');
+    assert.equal(music.length, 1);
+    await artwork();
+    await button('Create album').click();
+    await visible('Berlin');
+    assert.deepEqual(music, [
+      { name: 'Berlin', bio: 'Instrumental', image: 'art', genres: ['Jazz', 'Rock'] },
+      {
+        title: 'Concert',
+        artistId: 'artist',
+        coverArt: 'art',
+        releaseDate: '2026-12-10',
+        genre: ['Jazz'],
+        label: 'Local',
+        type: 'ep',
+        isExplicit: false,
+      },
+    ]);
+    await button('Insights').click();
+    await visible('5 plays');
+    await visible('3 listeners');
+    await visible('2 followers');
+    disabled = true;
+    await page.goto(`${studio}/music/upload`);
+    await visible('This artist cannot upload music.');
+    assert.equal(await button('Choose audio files').count(), 0);
+    disabled = false;
+    await page.reload();
+    await button('Concert').click();
+    assert.equal(await button('Different artist').count(), 0);
+    await page.getByPlaceholder('Genres separated by commas').fill('Jazz');
+    await page.getByRole('switch', { name: 'Explicit content' }).click();
+    await artwork();
+    await upload('track', '/api/tracks/upload', {
+      artistId: 'artist',
+      albumId: 'album',
+      genre: ['Jazz'],
+      isExplicit: true,
+      coverArt: 'art',
+    });
+    assert.equal(covers, 3);
+    console.log(
+      'PASS artist registration, album, insights, multipart art, album choice and upload permissions',
+    );
     await page.goto(`${studio}/`);
     await button('New podcast').click();
     await page.getByPlaceholder('Title').fill(podcast.title);
