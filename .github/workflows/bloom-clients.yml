@@ -43,9 +43,19 @@ jobs:
         run: bun bloom/toolchain/node_modules/playwright-core/cli.js install --only-shell chromium
       - run: bun run smoke:bloom
 
-  # As in Mention's android-kotlin-bloom workflow, check Kotlin without signing
-  # an APK or reading any release settings. Both clients use the same SDK.
+  # Use the same Gradle and SDK as Mention, then package the development
+  # variant with the runner's disposable debug key. No release credentials.
   android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: listener
+            apk: Syra
+            package: fm.syra.app.dev
+          - app: studio
+            apk: SyraStudio
+            package: fm.syra.studio.dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -66,10 +76,20 @@ jobs:
       - name: Install the Android 37 platform and build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
       - run: bun run setup:bloom
-      - name: Compile listener Kotlin
-        working-directory: bloom/listener
-        run: ../toolchain/node_modules/.bin/bloom build android --check-only
-      - name: Compile Studio Kotlin
-        if: success() || failure()
-        working-directory: bloom/studio
-        run: ../toolchain/node_modules/.bin/bloom build android --check-only
+      - name: Assemble Bloom development APK
+        working-directory: bloom/${{ matrix.app }}
+        run: ../toolchain/node_modules/.bin/bloom build android
+      - name: Verify package identity, launch activity and signature
+        working-directory: bloom/${{ matrix.app }}
+        env:
+          APK: .bloom/dist/android/${{ matrix.apk }}.apk
+          EXPECTED_PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          test -s "$APK"
+          "$tools/apksigner" verify --verbose "$APK"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='$EXPECTED_PACKAGE'" "$RUNNER_TEMP/badging.txt"
+          grep '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          sha256sum "$APK"
