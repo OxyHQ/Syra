@@ -14,8 +14,6 @@ import { PlayerBar } from '@/components/PlayerBar';
 import { MobilePlayerBar } from '@/components/MobilePlayerBar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { TopBar, TOP_BAR_HEIGHT } from '@/components/TopBar';
-import { LibrarySidebar } from '@/components/LibrarySidebar';
-import { NowPlaying } from '@/components/NowPlaying';
 import { ThemedView } from '@/components/ThemedView';
 import { Panel } from '@/components/Panel';
 import { AppProviders } from '@/components/providers/AppProviders';
@@ -51,6 +49,14 @@ import { createTokenStyles } from '@oxy.so/bloom/theme';
 // overlay is gated to web only. No-op on web (the shared helper guards
 // `Platform.OS === 'web'`).
 preventNativeSplashAutoHide();
+
+// Desktop-only sidebars load inside their reserved panels, outside the mobile startup bundle.
+const LibrarySidebar = React.lazy(() =>
+  import('@/components/LibrarySidebar').then((module) => ({ default: module.LibrarySidebar })),
+);
+const NowPlaying = React.lazy(() =>
+  import('@/components/NowPlaying').then((module) => ({ default: module.NowPlaying })),
+);
 
 // Types
 interface SplashState {
@@ -233,7 +239,9 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
           {/* Left Sidebar - Your Library */}
           {isScreenNotMobile && !isNowPlayingFullscreen && (
             <Panel rounded="all" radius={12} style={styles.leftSidebarContainer}>
-              <LibrarySidebar />
+              <React.Suspense fallback={null}>
+                <LibrarySidebar />
+              </React.Suspense>
             </Panel>
           )}
 
@@ -247,7 +255,9 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
           {/* Right Sidebar - Artist/Album Details (Desktop only) */}
           {showNowPlayingPanel && (
             <Panel rounded="all" radius={12} style={styles.rightSidebarContainer}>
-              <NowPlaying />
+              <React.Suspense fallback={null}>
+                <NowPlaying />
+              </React.Suspense>
             </Panel>
           )}
         </View>
