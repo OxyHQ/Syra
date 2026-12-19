@@ -53,6 +53,13 @@ async function find(label, tap = false) {
   assert.fail(`Missing ${label} in ${app}: ${labels.join(', ')}`);
 }
 
+// The emulator has no speaker. Record Android's media state and playhead only.
+async function mediaState(step) {
+  const dump = await shell('dumpsys', 'media_session');
+  const state = dump.match(/PlaybackState \{state=[\w()]+, position=-?\d+/g);
+  console.log(step, state ?? 'No active media session');
+}
+
 const played = new Set();
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -76,6 +83,7 @@ try {
     await find(/Play First tone/, true);
     await find(/^Pause$/);
     assert.ok(played.has('/audio/0.wav'));
+    await mediaState('First tone');
   } else {
     await find(gate);
   }
@@ -83,14 +91,19 @@ try {
   assert.ok(pid);
   await shell('input', 'keyevent', 'HOME');
   await Bun.sleep(2000);
+  if (listener) await mediaState('Background');
   await launch();
   assert.equal(await shell('pidof', app), pid);
   if (listener) {
+    // Bloom 2.8 pauses audible players on Home. Verify explicit user resumption.
+    await find(/^Play$/, true);
     await find(/^Pause$/);
+    await mediaState('Resumed');
     await find(/^Next track$/, true);
     await find(/^Pause$/);
     for (let i = 0; i < 20 && !played.has('/audio/1.wav'); i++) await Bun.sleep(250);
     assert.ok(played.has('/audio/1.wav'));
+    await mediaState('Second tone');
   } else {
     await find(gate);
   }

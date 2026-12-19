@@ -34,7 +34,7 @@ adb install studio/SyraStudio-fixture.apk
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p fm.syra.app.fixture.dev
 ```
 
-Search for **Forest** and open **Forest Rain**. The music should require an account. Close the prompt. Open Podcasts, Local radio and First tone. Navigate Home, pause, resume, then tap Next. Check for a higher note and the title Second tone. Confirm the playhead moves and test background and resume separately. Open Studio and check that it asks for sign-in.
+Search for **Forest** and open **Forest Rain**. The music should require an account. Close the prompt. Open Podcasts, Local radio and First tone. Navigate Home, pause, resume, then tap Next. Check for a higher note and the title Second tone. Confirm the playhead moves. Press the device Home key and reopen Syra. [Bloom's Android media lifecycle](https://github.com/OxyHQ/Bloom/blob/d62ea67/runtime/android/so/oxy/bloom/ui/MediaLifecycle.kt#L1-L17) pauses audible players in the background. Check that the player is still present and press Play to resume. Continuous background audio remains a separate product gap. Open Studio and check that it asks for sign-in.
 
 ```sh
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p fm.syra.studio.fixture.dev

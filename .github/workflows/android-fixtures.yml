@@ -101,23 +101,40 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           "$BLOOM_GRADLE" --stop
           sdkmanager --install "$image"
+          # Pin the AVD directory for both Java command-line tools and the emulator.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --name guest --package "$image" --device pixel_6 <<< no
+          test -s "$ANDROID_AVD_HOME/guest.ini"
+          emulator -list-avds | grep -Fx guest
           # Grant this ephemeral hosted runner's group access to KVM.
           if [[ ! -w /dev/kvm ]]; then
             sudo chgrp "$(id -gn)" /dev/kvm
             sudo chmod g+rw /dev/kvm
           fi
           export ANDROID_SERIAL=emulator-5554
-          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          adb start-server
+          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          emulator_pid=$!
           trap 'adb emu kill || true' EXIT
-          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 2; done' || {
-            tail -40 "$RUNNER_TEMP/guest.log"
-            exit 1
-          }
+          deadline=$((SECONDS + 240))
+          until [[ $(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS > deadline )); then
+              tail -40 "$RUNNER_TEMP/guest.log"
+              exit 1
+            fi
+            sleep 2
+          done
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable
           adb shell input keyevent 82
           adb reverse --no-rebind tcp:14120 tcp:14120
           adb install "$RUNNER_TEMP/fixture/$NAME-fixture.apk"
-          bun bloom/scripts/android-fixture-smoke.mjs
+          bun bloom/scripts/android-fixture-smoke.mjs || {
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
+            adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
+            exit 1
+          }
