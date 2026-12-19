@@ -20,7 +20,8 @@ if [[ "$1" == listener ]]; then
   patch -f -F 0 -p0 < "$fixes/ios-shell.patch"
 fi
 # Match the runner's simulator architecture. No device or distribution target.
-xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug \
+xcodebuild -quiet -project "$name.xcodeproj" -scheme "$name" -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/DerivedData" \
   "ARCHS=$(uname -m)" "CONFIGURATION_BUILD_DIR=$destination" build
 test -x "$destination/$name.app/$name"
+echo "$name simulator build succeeded"

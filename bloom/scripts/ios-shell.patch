@@ -48,3 +48,14 @@
 +            @unknown default: break
 +            }
 +          }
+--- BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
++++ BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
+@@ -624,1 +624,2 @@
+-  public init(_ tabs: Bloom.Tab<String>...) { self.tabs = tabs }
++  public init(_ tabs: Bloom.Tab<String>...) { self.tabs = tabs }
++  public init(_ tabs: [Bloom.Tab<String>]) { self.tabs = tabs }
+--- Sources/Syra/Player.swift
++++ Sources/Syra/Player.swift
+@@ -328,1 +328,1 @@
+-      .bloomFrame(height: .none)
++      .bloomFrame(height: Tokens.Length.none)
