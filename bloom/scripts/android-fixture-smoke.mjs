@@ -26,19 +26,36 @@ async function launch() {
   );
   assert.match(status, /Status: ok/);
   console.log(status);
+  await Bun.sleep(1000);
 }
 
 // Use accessible names, never assume coordinates across emulator images.
 async function find(label, tap = false) {
   let labels = [];
   for (let attempt = 0; attempt < 6; attempt++) {
-    await shell('uiautomator', 'dump', '/sdcard/guest.xml');
-    const xml = await shell('cat', '/sdcard/guest.xml');
+    // Android can report a null root while the splash screen or a route exits.
+    // Keep each snapshot unique so a missing file can never reuse old controls.
+    const path = `/data/local/tmp/syra-${Date.now()}.xml`;
+    const result = await $`timeout 20 adb shell uiautomator dump ${path}`.quiet().nothrow();
+    const snapshot = await $`adb shell cat ${path}`.quiet().nothrow();
+    const xml = snapshot.stdout.toString();
+    if (!xml.includes('<hierarchy')) {
+      console.log(
+        'Waiting for UI',
+        result.stdout.toString().trim(),
+        result.stderr.toString().trim(),
+      );
+      await Bun.sleep(600);
+      continue;
+    }
     labels = [];
     // Prefer the bottom tab over an identically named shelf heading.
     const nodes = [...xml.matchAll(/<node [^>]+>/g)];
+    const owners = new Set(nodes.map(([node]) => node.match(/package="([^"]*)"/)?.[1]));
+    if (attempt === 0 || attempt === 5) console.log('UI nodes', nodes.length, [...owners]);
     for (const [node] of nodes.reverse()) {
-      if (!node.includes(`package="${app}"`)) continue;
+      const owner = node.match(/package="([^"]*)"/)?.[1];
+      if (owner !== app && owner !== app.slice(0, -4)) continue;
       const names = [...node.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]);
       labels.push(...names);
       if (!names.some((name) => label.test(name))) continue;

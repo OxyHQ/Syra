@@ -130,11 +130,24 @@ jobs:
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable
-          adb shell input keyevent 82
+          adb shell settings put system screen_off_timeout 600000
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell input keyevent KEYCODE_MENU
+          adb shell wm dismiss-keyguard
           adb reverse --no-rebind tcp:14120 tcp:14120
           adb install "$RUNNER_TEMP/fixture/$NAME-fixture.apk"
           bun bloom/scripts/android-fixture-smoke.mjs || {
+            adb exec-out screencap -p > "$RUNNER_TEMP/guest-screen.png"
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
             adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
             exit 1
           }
+      - name: Retain the offline emulator screen on UI failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-guest-screen
+          path: ${{ runner.temp }}/guest-screen.png
+          if-no-files-found: ignore
+          retention-days: 1
