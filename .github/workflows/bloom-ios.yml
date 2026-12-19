@@ -33,7 +33,7 @@ jobs:
           failed=0
           for app in listener studio; do
             echo "::group::$app"
-            if ! (cd "bloom/$app" && ../toolchain/node_modules/.bin/bloom build ios); then
+            if ! bash bloom/scripts/ios-simulator.sh "$app"; then
               failed=1
             fi
             echo "::endgroup::"
