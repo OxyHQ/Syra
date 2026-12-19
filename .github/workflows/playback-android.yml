@@ -165,7 +165,9 @@ jobs:
           fi
           export ANDROID_SERIAL=emulator-5554
           adb start-server
-          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          # Emulator 37.3.10 crashes in the host SwiftShader ColorBuffer path during
+          # first playback. Keep rendering inside Android on this headless runner.
+          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu off -feature -Vulkan -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
           emulator_pid=$!
           trap 'adb emu kill || true' EXIT
           deadline=$((SECONDS + 240))
