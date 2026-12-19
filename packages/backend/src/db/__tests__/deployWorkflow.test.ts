@@ -304,6 +304,8 @@ describe('runtime secrets come from SSM, and no workflow writes one', () => {
     'CLOUDFLARE_API_TOKEN',
     'GITHUB_TOKEN',
     'NPM_TOKEN',
+    // The test account's password: the Android release signs it in for its signed-in smoke on an emulator (oxy#2785).
+    'OXY_TEST_ACCOUNT_PASSWORD',
   ];
 
   const WORKFLOWS_DIR = path.join(REPO_ROOT, '.github', 'workflows');
