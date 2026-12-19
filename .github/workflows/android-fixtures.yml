@@ -1,0 +1,92 @@
+name: Android guest fixtures
+
+# Only this test harness and an explicit manual run build these local-only packages.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-fixtures.yml'
+      - 'bloom/scripts/android-fixture*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: listener
+            name: Syra
+            package: fm.syra.app.fixture.dev
+          - app: studio
+            name: SyraStudio
+            package: fm.syra.studio.fixture.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.4.1'
+          cache-read-only: true
+      # The image sets GRADLE_HOME to its own Gradle. Bloom checks that before
+      # PATH, where setup-gradle installed the release toolchain's version.
+      - name: Select Gradle for the Bloom compiler
+        run: |
+          set -euo pipefail
+          gradle="$(command -v gradle)"
+          "$gradle" --version | grep -Fx 'Gradle 9.4.1'
+          echo "BLOOM_GRADLE=$gradle" >> "$GITHUB_ENV"
+      - name: Install the Android 37 platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bun run setup:bloom
+      - run: bun test bloom/scripts/android-fixture.test.mjs
+      - name: Build the isolated guest client
+        run: bun bloom/scripts/android-fixture.mjs "${{ matrix.app }}"
+      - name: Check the APK, packaged endpoint and launcher
+        env:
+          NAME: ${{ matrix.name }}
+          APP: ${{ matrix.app }}
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="bloom/$APP/.bloom/dist/fixture/$NAME-fixture.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='$PACKAGE'" "$RUNNER_TEMP/badging.txt"
+          grep '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/code.dex"
+          grep -aFq 'http://localhost:14120/api' "$RUNNER_TEMP/code.dex"
+          if grep -aFq 'https://api.syra.fm/api' "$RUNNER_TEMP/code.dex"; then
+            echo 'Unexpected public API in fixture'
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/fixture"
+          cp "$apk" bloom/scripts/android-fixture-server.mjs docs/android-fixtures.md "$RUNNER_TEMP/fixture/"
+          cd "$RUNNER_TEMP/fixture"
+          sha256sum *.apk android-fixture-server.mjs > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-fixture-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/fixture/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
