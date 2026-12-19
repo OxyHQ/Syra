@@ -6,7 +6,7 @@
     "displayName": "Syra",
     "schemes": ["syra"],
     "links": ["syra.fm"],
-    "colorPreset": "purple",
+    "colorPreset": "violet",
     "url": "https://syra.fm",
     "platforms": {
       "android": 26,

@@ -61,61 +61,30 @@ struct Detail: View {
   }
 
   var body: some View {
-    Page(title: item?.title ?? "Syra") {
+    Page(title: item?.title ?? "Syra", large: false) {
       if loading {
         ProgressView().label(String.common(.loading))
       } else if let entry = item, let data = document {
-        if let image = entry.artwork {
-          Image(image)
-          .contentFit(.cover)
-          .frame(width: artSize, height: artSize)
-          .corner(.lg)
-          .clipped()
-          .accessibilityHidden(true)
-        }
-        if let artist = entry.artistId {
-          Button(entry.byline).style(.plain).onPress { push(href: "/p/\(percentEncoded(artist))") }
-        } else if !entry.byline.isEmpty {
-          Text(entry.byline).foreground(.muted)
-        }
-        HStack(spacing: .md) {
-          if entry.stream != none {
-            Button(
-              category == .episode && resumePosition(data) > 0.0 ? String(
-                localized: "syra.episode.resume",
-                defaultValue: "Resume",
-              ) : String(localized: "syra.listener.play", defaultValue: "Play"),
-            )
-            .onPress {
-              task {
-                await Playback.shared.play(
-                  [entry],
-                  at: 0,
-                  start: category == .episode ? resumePosition(data) : start,
-                )
-              }
-            }
+        if Viewport.shared.regular || Viewport.shared.wide {
+          HStack(alignment: .center, spacing: .xxxl) {
+            Sleeve(item: entry, side: artSize)
+            metadata(entry, data).flex("1").shrink(.normal)
           }
-          if category != .episode {
-            Button(
-              saved ? String(
-                localized: "syra.common.removeFromLibrary",
-                defaultValue: "Remove from your library",
-              ) : String(
-                localized: "syra.common.saveToLibrary",
-                defaultValue: "Save to your library",
-              ),
-            )
-            .style(.subtle)
-            .disabled(busy)
-            .onPress { task { await toggleSave() } }
+          .frame(width: .full)
+        } else {
+          VStack(alignment: .center, spacing: .lg) {
+            Sleeve(item: entry, side: artSize)
+            metadata(entry, data)
           }
+          .frame(width: .full)
         }
         if !errorText.isEmpty { Text(errorText).liveRegion(.polite) }
         if entry.generated { Text("AI-generated episode").font(.headline) }
         if !entry.description.isEmpty { Text(entry.description) }
         if category == .episode || category == .podcast {
-          PodcastCredits(persons: data["persons"]?.array ?? data[category.rawValue]?["persons"]?.array ?? [])
+          PodcastCredits(
+            persons: data["persons"]?.array ?? data[category.rawValue]?["persons"]?.array ?? [],
+          )
         }
         if category == .artist {
           if let music = data["music"] {
@@ -130,6 +99,7 @@ struct Detail: View {
             title: String(localized: "syra.common.tracks", defaultValue: "Tracks"),
             path: "\(endpoint)/\(id)/tracks",
             kind: .track,
+            numbered: category == .album,
           )
         } else if category == .podcast {
           TrackList(items: collection(data, kind: .episode, api: syra.base))
@@ -163,5 +133,53 @@ struct Detail: View {
     .task(id: id) { await load() }
   }
 
-  private let artSize: Double = 208.0
+  private let artSize: Double = 224.0
+
+  func metadata(_ entry: Media, _ data: JSONValue) -> View {
+    VStack(
+      alignment: Viewport.shared.regular || Viewport.shared.wide ? .leading : .center,
+      spacing: .md,
+    ) {
+      Text(entry.title).font(.display4).weight(.bold).headingLevel(1)
+      if let artist = entry.artistId {
+        Button(entry.byline).style(.plain).onPress { push(href: "/p/\(percentEncoded(artist))") }
+      } else if !entry.byline.isEmpty {
+        Text(entry.byline).foreground(.muted)
+      }
+      HStack(spacing: .md) {
+        if entry.stream != none {
+          Button(
+            category == .episode && resumePosition(data) > 0.0 ? String(
+              localized: "syra.episode.resume",
+              defaultValue: "Resume",
+            ) : String(localized: "syra.listener.play", defaultValue: "Play"),
+          )
+          .onPress {
+            task {
+              await Playback.shared.play(
+                [entry],
+                at: 0,
+                start: category == .episode ? resumePosition(data) : start,
+              )
+            }
+          }
+        }
+        if category != .episode {
+          Button(
+            saved ? String(
+              localized: "syra.common.removeFromLibrary",
+              defaultValue: "Remove from your library",
+            ) : String(
+              localized: "syra.common.saveToLibrary",
+              defaultValue: "Save to your library",
+            ),
+          )
+          .style(.subtle)
+          .disabled(busy)
+          .onPress { task { await toggleSave() } }
+        }
+      }
+      .wrap()
+    }
+  }
 }

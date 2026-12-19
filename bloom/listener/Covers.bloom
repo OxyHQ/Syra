@@ -2,36 +2,67 @@ import MediaParts
 import Routes
 import SyraKit
 
+/// Keep the catalogue's art square. Missing images still have a record sleeve
+/// and a title without inventing a picture or calling a metadata provider.
+struct Sleeve: View {
+  let item: Media
+  let side: Double
+  var body: some View {
+    ZStack {
+      if let image = item.artwork {
+        Image(image).contentFit(.cover).frame(width: side, height: side)
+      } else {
+        LinearGradient(
+          colors: [.primary, .secondary, .surface],
+          startPoint: .topLeading,
+          endPoint: .bottomTrailing,
+        )
+        ZStack {
+          let record = side * 0.78
+          ZStack {}.frame(width: record, height: record).background(.black).corner(.full)
+          for index in 0..<4 {
+            let diameter = record * (0.9 - Double(index) * 0.11)
+            ZStack {}
+            .frame(width: diameter, height: diameter)
+            .corner(.full)
+            .border(.white.opacity(0.2), .thin)
+          }
+          Image("syra-mark").frame(width: "36", height: "36")
+        }
+        .frame(width: side, height: side)
+      }
+      ResumeBar(position: item.resume, duration: item.duration)
+    }
+    .alignment(.bottom)
+    .frame(width: side, height: side)
+    .corner(item.kind == .artist ? .full : .md)
+    .clipped()
+    .accessibilityHidden(true)
+  }
+}
+
 struct Covers: View {
+  let title: String
   let items: [Media]
-  private let width: Double = 144.0
+  var featured: Bool = false
 
   var body: some View {
-    HStack(alignment: .start, spacing: .md) {
+    let side = mediaCardWidth(featured ? .poster : .clip)
+    MediaShelf(title: title, inset: 0.0, gap: .lg) {
       ForEach(items) {
         item in
-        VStack(alignment: .leading, spacing: .sm) {
-          MediaCard(label: item.title, onPress: { push(href: item.path) }) {
-            if let image = item.artwork {
-              Image(image)
-              .contentFit(.cover)
-              .frame(width: width, height: width)
-              .accessibilityHidden(true)
-            } else {
-              Icon(.music2)
-              .foreground(.muted)
-              .frame(width: width, height: width)
-              .background(.surface)
-            }
-          }
-          Text(item.title).font(.headline).lines(1)
-          if !item.byline.isEmpty { Text(item.byline).foreground(.muted).lines(1) }
+        VStack(alignment: .leading, spacing: .xs) {
+          MediaCard(
+            label: "\(item.title) \(item.byline)",
+            onPress: { push(href: item.path) },
+            corner: .md,
+          ) { Sleeve(item: item, side: side) }
+          Text(item.title).font(.headline).weight(.semibold).lines(1)
+          if !item.byline.isEmpty { Text(item.byline).font(.caption1).foreground(.muted).lines(1) }
         }
-        .frame(width: width)
+        .frame(width: side)
         .mediaCardHover()
       }
     }
-    .wrap()
-    .frame(width: .full)
   }
 }

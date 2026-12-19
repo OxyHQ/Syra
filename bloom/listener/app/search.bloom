@@ -12,16 +12,44 @@ struct SearchScreen: View {
 
   var body: some View {
     Page(title: String.common(.search)) {
-      HStack(alignment: .center) {
-        TextField(
-          $text,
+      HStack(alignment: .center, spacing: .sm) {
+        Search($text)
+        .placeholder(
           String(localized: "syra.search.placeholder", defaultValue: "Music, artists and podcasts"),
         )
-        .grow()
+        .size(.lg)
         .onSubmit { submitted = text.trimmed() }
-        Button(String.common(.search)).onPress { submitted = text.trimmed() }
+        .onClearText {
+          text = ""
+          submitted = ""
+        }
+        .flex("1")
+        .shrink(.normal)
+        Button(Icon(.search))
+        .iconOnly()
+        .style(.subtle)
+        .label(String.common(.search))
+        .onPress { submitted = text.trimmed() }
       }
-      if loading { ProgressView().label(String.common(.loading)) }
+      .frame(width: .full)
+      if submitted.isEmpty && !loading {
+        Shelf(
+          title: String(
+            localized: "syra.home.sections.popularAlbums",
+            defaultValue: "Popular albums",
+          ),
+          path: "browse/popular/albums",
+          kind: .album,
+          optional: true,
+        )
+        Shelf(
+          title: String(localized: "syra.common.popularTracks", defaultValue: "Popular tracks"),
+          path: "browse/popular/tracks",
+          kind: .track,
+          columns: 3,
+        )
+      }
+      if loading { ShelfPlaceholder() }
       if failed {
         EmptyState(String(localized: "syra.search.errors.title", defaultValue: "Search failed"))
         .action(Button(String.common(.retry)).onPress { retry += 1 })
@@ -30,11 +58,35 @@ struct SearchScreen: View {
         if payload(result)["counts"]?["total"]?.int == 0 {
           EmptyState(String(localized: "syra.state.no_results", defaultValue: "No results"))
         }
-        TrackList(items: collection(result, kind: .track, api: syra.base))
-        TrackList(items: collection(result, kind: .album, api: syra.base))
-        TrackList(items: collection(result, kind: .artist, api: syra.base))
-        TrackList(items: collection(result, kind: .playlist, api: syra.base))
-        TrackList(items: collection(result, kind: .podcast, api: syra.base))
+        TrackList(items: collection(result, kind: .track, api: syra.base), columns: 3)
+        let albums = collection(result, kind: .album, api: syra.base)
+        if !albums.isEmpty {
+          Covers(
+            title: String(localized: "syra.common.albums", defaultValue: "Albums"),
+            items: albums,
+          )
+        }
+        let artists = collection(result, kind: .artist, api: syra.base)
+        if !artists.isEmpty {
+          Covers(
+            title: String(localized: "syra.common.artists", defaultValue: "Artists"),
+            items: artists,
+          )
+        }
+        let playlists = collection(result, kind: .playlist, api: syra.base)
+        if !playlists.isEmpty {
+          Covers(
+            title: String(localized: "syra.common.playlists", defaultValue: "Playlists"),
+            items: playlists,
+          )
+        }
+        let podcasts = collection(result, kind: .podcast, api: syra.base)
+        if !podcasts.isEmpty {
+          Covers(
+            title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+            items: podcasts,
+          )
+        }
         TrackList(items: collection(result, kind: .episode, api: syra.base))
         TrackList(items: collection(result, kind: .user, api: syra.base))
       }

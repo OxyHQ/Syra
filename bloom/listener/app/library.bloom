@@ -1,3 +1,4 @@
+import ActionTiles
 import Routes
 import SyraKit
 
@@ -8,16 +9,36 @@ struct LibraryScreen: View {
         session: syra,
         title: String(localized: "syra.library.title", defaultValue: "Your library"),
       ) {
-        VStack(alignment: .leading, spacing: .md) {
-          Button(String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"))
-          .onPress { push(href: "/library/liked") }
-          Button(String(localized: "syra.listener.history", defaultValue: "Recently played"))
-          .onPress { push(href: "/library/history") }
-          Button(String(localized: "syra.listener.queue", defaultValue: "Queue"))
-          .onPress { push(href: "/library/queue") }
-          Button(String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"))
-          .onPress { push(href: "/library/uploads") }
+        VStack(alignment: .leading, spacing: .xxl) {
+          TileRow(
+            label: String(localized: "syra.library.title", defaultValue: "Library"),
+            scrolls: Viewport.shared.regular || Viewport.shared.wide,
+            inset: .none,
+            gap: .lg,
+          ) {
+            ActionTile(
+              icon: .heart,
+              label: String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"),
+              onPress: { push(href: "/library/liked") },
+            )
+            ActionTile(
+              icon: .history,
+              label: String(localized: "syra.listener.history", defaultValue: "Recently played"),
+              onPress: { push(href: "/library/history") },
+            )
+            ActionTile(
+              icon: .listOrdered,
+              label: String(localized: "syra.listener.queue", defaultValue: "Queue"),
+              onPress: { push(href: "/library/queue") },
+            )
+            ActionTile(
+              icon: .upload,
+              label: String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"),
+              onPress: { push(href: "/library/uploads") },
+            )
+          }
           Button(String(localized: "syra.sidebar.createPlaylist", defaultValue: "Create playlist"))
+          .style(.subtle)
           .onPress { push(href: "/create-playlist") }
           Shelf(
             title: String(
@@ -26,6 +47,7 @@ struct LibraryScreen: View {
             ),
             path: "episodes/continue",
             kind: .episode,
+            columns: 3,
           )
           Shelf(
             title: String(localized: "syra.common.playlists", defaultValue: "Playlists"),
@@ -33,6 +55,7 @@ struct LibraryScreen: View {
             kind: .playlist,
           )
         }
+        .frame(width: .full)
       }
     }
   }

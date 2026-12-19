@@ -1,0 +1,187 @@
+import AppShell
+import MediaParts
+import Routes
+import Sidebar
+import SyraKit
+
+struct ListenerShell: View {
+  private let navigation = SidebarState()
+  @Environment(\.pathname) private var pathname
+  private let playback = Playback.shared
+  private let viewport = Viewport.shared
+
+  func go(_ path: String) {
+    navigation.open = false
+    if path != pathname { push(href: path) }
+  }
+
+  var body: some View {
+    AppShell(
+      style: .docked,
+      scroll: .bounded,
+      sidebar: ListenerNavigation(navigation: navigation).background(.surface),
+      navWidth: sidebarWidth(.md, collapsed: navigation.collapsed),
+      main: NavigationStack(root: Route.home) { route in PerAccount { RouteScreen(route: route) } },
+      context: viewport.wide &&
+        playback.showQueue &&
+        playback.current != none ? PlayingQueue().background(.surface) : none,
+      contextWidth: 324.0,
+      footer: VStack(spacing: .none) {
+        RoomBar(session: syra)
+        PlayerBar()
+      },
+      footerBar: false,
+      bar: BottomBar(
+        [
+          Tab(
+            route: "/",
+            title: String(localized: "syra.common.home", defaultValue: "Home"),
+            icon: "home",
+          ),
+          Tab(route: "/search", title: String.common(.search), icon: "search"),
+          Tab(
+            route: "/live",
+            title: String(localized: "syra.live.title", defaultValue: "Live"),
+            icon: "headphone",
+          ),
+          Tab(
+            route: "/podcasts",
+            title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+            icon: "mic",
+          ),
+          Tab(
+            route: "/library",
+            title: String(localized: "syra.library.title", defaultValue: "Library"),
+            icon: "playList",
+          ),
+        ],
+      ).selection(Binding(get: selectedTab(pathname), set: { path in go(path) })),
+      drawerOpen: Binding(get: navigation.open, set: { open in navigation.open = open }),
+    )
+  }
+}
+
+/// The environment also includes the query on a direct search link.
+func sidebarDestination(_ path: String) -> String {
+  if path.hasPrefix("/search") { return "/search" }
+  if path.hasPrefix("/podcasts/") || path.hasPrefix("/episode/") { return "/podcasts" }
+  if path == "/upload" { return "/library/uploads" }
+  if path == "/create-playlist" || path.hasPrefix("/join-playlist") { return "/library" }
+  return path
+}
+
+func selectedTab(_ path: String) -> String {
+  if path.hasPrefix("/library") || path == "/upload" || path == "/create-playlist" {
+    return "/library"
+  }
+  if path.hasPrefix("/podcasts") || path.hasPrefix("/episode/") { return "/podcasts" }
+  if path == "/live" { return "/live" }
+  if path.hasPrefix("/search") || path == "/browse" { return "/search" }
+  return "/"
+}
+
+struct ListenerNavigation: View {
+  let navigation: SidebarState
+  @Environment(\.pathname) private var pathname
+
+  func row(_ path: String, _ name: String, _ symbol: Glyph) -> SidebarNavItem {
+    SidebarNavItem(id: path, label: name, icon: { _, size in Icon(symbol).size(size) })
+  }
+
+  var body: some View {
+    Sidebar(
+      state: navigation,
+      form: .docked,
+      size: .md,
+      contentAlignment: .top,
+      logo: SidebarLogo(
+        icon: { Image("syra-mark").frame(width: "28", height: "28").accessibilityHidden(true) },
+        label: "Syra",
+        wordmark: "Syra",
+        onPress: { push(Route.home) },
+      ),
+      items: [
+        row("/", String(localized: "syra.common.home", defaultValue: "Home"), .home),
+        row("/search", String.common(.search), .search),
+        row("/browse", String(localized: "syra.search.browse", defaultValue: "Browse"), .compass3),
+        row("/live", String(localized: "syra.live.title", defaultValue: "Live"), .headphone),
+        row("/podcasts", String(localized: "syra.common.podcasts", defaultValue: "Podcasts"), .mic),
+        row(
+          "/library",
+          String(localized: "syra.library.title", defaultValue: "Library"),
+          .playList,
+        ),
+        row(
+          "/library/liked",
+          String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"),
+          .heart,
+        ),
+        row(
+          "/library/history",
+          String(localized: "syra.listener.history", defaultValue: "Recently played"),
+          .history,
+        ),
+        row(
+          "/library/queue",
+          String(localized: "syra.listener.queue", defaultValue: "Queue"),
+          .listOrdered,
+        ),
+        row(
+          "/library/uploads",
+          String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"),
+          .upload,
+        ),
+        row(
+          "/settings",
+          String(localized: "syra.settings.title", defaultValue: "Settings"),
+          .settings,
+        ),
+      ],
+      selected: sidebarDestination(pathname),
+      onNavigate: { path in if pathname != path { push(href: path) } },
+    )
+  }
+}
+
+struct PlayingQueue: View {
+  private let playback = Playback.shared
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: .md) {
+        for position in playback.cursor..<playback.order.count {
+          let index = playback.order[position]
+          let item = playback.items[index]
+          Card { MediaLabel(item: item) }
+          .label(
+            String(
+              localized: "syra.common.playItem",
+              args: ["title": item.title],
+              defaultValue: "Play {title}",
+            ),
+          )
+          .style(.plain)
+          .accessibilityState(selected: position == playback.cursor)
+          .frame(width: .full)
+          .onPress { playback.advance(position - playback.cursor) }
+        }
+        Button(String(localized: "syra.listener.savedQueue", defaultValue: "Saved queue"))
+        .style(.subtle)
+        .onPress {
+          playback.showQueue = false
+          push(href: "/library/queue")
+        }
+      }
+      .padding(.lg)
+      .frame(width: .full)
+    }
+    .topToolbar(
+      TopToolbar(String(localized: "syra.listener.queue", defaultValue: "Queue")).toolbar {
+        Button(Icon(.close))
+        .iconOnly()
+        .style(.plain)
+        .label(String.common(.close))
+        .onPress { playback.showQueue = false }
+      },
+    )
+  }
+}

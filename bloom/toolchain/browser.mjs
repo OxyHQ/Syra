@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 import { listener, studio, catalog, track, podcast, episodes, harness } from './fixtures.mjs';
+import { listenerLayout } from './listener.mjs';
 import { authenticated } from './authenticated.mjs';
 const responses = {
   '/api/podcasts/show': {
@@ -126,6 +127,7 @@ try {
   assert.deepEqual(urdu.failures, []);
   await urdu.context.close();
   console.log('PASS fallback in a lazy Oxy account panel');
+  await listenerLayout(browser);
   await authenticated(browser);
 } finally {
   await browser.close();

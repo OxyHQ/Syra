@@ -1,3 +1,4 @@
+import MediaParts
 import OxyHost
 import Routes
 import SyraKit
@@ -20,7 +21,7 @@ struct Recommendations: View {
       let artists = collection(reply, kind: .artist, api: syra.base)
       let playlists = collection(reply, kind: .playlist, api: syra.base)
       let albums = collection(reply, kind: .album, api: syra.base)
-      covers = artists + playlists + albums
+      covers = albums + playlists + artists
       tracks = collection(reply, kind: .track, api: syra.base)
     } catch { failed = true }
     busy = false
@@ -28,12 +29,9 @@ struct Recommendations: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .md) {
-      if busy || failed || !tracks.isEmpty || !covers.isEmpty {
-        Text(String(localized: "syra.common.madeForYou", defaultValue: "Made for you"))
-        .font(.title2)
-      }
+      let heading = String(localized: "syra.common.madeForYou", defaultValue: "Made for you")
       if busy {
-        ProgressView().label(String.common(.loading))
+        ShelfPlaceholder()
       } else if failed {
         EmptyState(
           String(
@@ -43,8 +41,17 @@ struct Recommendations: View {
         )
         .action(Button(String.common(.retry)).onPress { task { await load() } })
       } else {
-        if !covers.isEmpty { Covers(items: covers) }
-        if !tracks.isEmpty { TrackList(items: tracks) }
+        if covers.isEmpty && tracks.count == 1, let item = tracks.first {
+          MediaShelfHeader(title: heading, inset: 0.0)
+          Spotlight(item: item)
+        } else if !covers.isEmpty {
+          Covers(title: heading, items: covers, featured: true)
+        } else if !tracks.isEmpty {
+          Covers(title: heading, items: tracks, featured: true)
+        }
+        if !tracks.isEmpty && (!covers.isEmpty || tracks.count > 1) {
+          TrackList(items: tracks, columns: 3)
+        }
       }
     }
     .frame(width: .full)
@@ -59,7 +66,14 @@ struct JumpBackIn: View {
 
   var body: some View {
     if syra.account.isSignedIn {
-      Shelf(title: title(), path: "library/recently-played", kind: .track, query: ["limit": "20"])
+      Shelf(
+        title: title(),
+        path: "library/recently-played",
+        kind: .track,
+        query: ["limit": "20"],
+        columns: 3,
+        optional: true,
+      )
       Shelf(
         title: String(
           localized: "syra.home.sections.yourPlaylists",
@@ -68,33 +82,47 @@ struct JumpBackIn: View {
         path: "playlists",
         kind: .playlist,
         query: ["limit": "8"],
+        optional: true,
       )
       Button(String(localized: "syra.radio.label", defaultValue: "Radio"))
       .onPress { push(href: "/radio/user") }
     } else if syra.account.phase == OxyAccountPhase.resolving {
       ProgressView().label(String.common(.loading))
     } else {
-      VStack(alignment: .leading, spacing: .sm) {
-        Text(title()).font(.title2)
-        EmptyState(
-          String(
-            localized: "syra.home.signedOut.recentTitle",
-            defaultValue: "Pick up where you left off",
-          ),
-        )
-        .description(
-          String(
-            localized: "syra.home.signedOut.recentSubtitle",
-            defaultValue: "Sign in and the music you played most recently shows up here.",
-          ),
-        )
-        .action(
-          Button(String(localized: "syra.common.signIn", defaultValue: "Sign in")).onPress {
-            syra.account.openSignIn()
-          },
-        )
-      }
-      .frame(width: .full)
+      Text(
+        String(
+          localized: "syra.home.signedOut.recentSubtitle",
+          defaultValue: "Sign in and the music you played most recently shows up here.",
+        ),
+      )
+      .foreground(.muted)
     }
+  }
+}
+
+/// A small catalogue can have a single recommendation, including for a guest.
+struct Spotlight: View {
+  let item: Media
+  var body: some View {
+    HStack(alignment: .center, spacing: .lg) {
+      MediaCard(label: item.title, onPress: { push(href: item.path) }, corner: .md) {
+        Sleeve(item: item, side: mediaCardWidth(.poster))
+      }
+      VStack(alignment: .leading, spacing: .sm) {
+        Text(item.title).font(.title1).weight(.bold).lines(2)
+        if !item.byline.isEmpty { Text(item.byline).foreground(.muted).lines(1) }
+        Button(String(localized: "syra.listener.play", defaultValue: "Play"))
+        .label(
+          String(
+            localized: "syra.common.playItem",
+            args: ["title": item.title],
+            defaultValue: "Play {title}",
+          ),
+        )
+        .onPress { task { await Playback.shared.play([item], at: 0) } }
+      }
+      .shrink(.normal)
+    }
+    .frame(width: .full)
   }
 }
