@@ -32,7 +32,8 @@ async function launch() {
 // Use accessible names, never assume coordinates across emulator images.
 async function find(label, tap = false) {
   let labels = [];
-  for (let attempt = 0; attempt < 6; attempt++) {
+  const deadline = Date.now() + 60000;
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
     // Android can report a null root while the splash screen or a route exits.
     // Keep each snapshot unique so a missing file can never reuse old controls.
     const path = `/data/local/tmp/syra-${Date.now()}.xml`;
@@ -97,6 +98,8 @@ try {
   const gate = /Sign in with your Oxy account/;
   if (listener) {
     await find(/Forest Rain/);
+    await find(/^Search$/);
+    await find(/^Library$/);
     await find(/^Podcasts$/, true);
     await find(/Discover shows/);
     await find(/Local radio/, true);

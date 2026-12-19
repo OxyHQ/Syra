@@ -15,47 +15,74 @@ struct ListenerShell: View {
     if path != pathname { push(href: path) }
   }
 
+  func stack() -> View {
+    NavigationStack(root: Route.home) { route in PerAccount { RouteScreen(route: route) } }
+  }
+
+  func player() -> View {
+    VStack(spacing: .none) {
+      RoomBar(session: syra)
+      PlayerBar()
+    }
+  }
+
+  func tabs() -> View {
+    BottomBar(
+      [
+        Tab(
+          route: "/",
+          title: String(localized: "syra.common.home", defaultValue: "Home"),
+          icon: "home",
+        ),
+        Tab(route: "/search", title: String.common(.search), icon: "search"),
+        Tab(
+          route: "/live",
+          title: String(localized: "syra.live.title", defaultValue: "Live"),
+          icon: "headphone",
+        ),
+        Tab(
+          route: "/podcasts",
+          title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+          icon: "mic",
+        ),
+        Tab(
+          route: "/library",
+          title: String(localized: "syra.library.title", defaultValue: "Library"),
+          icon: "playList",
+        ),
+      ],
+    ).selection(Binding(get: selectedTab(pathname), set: { path in go(path) }))
+  }
+
+  func panel() -> View {
+    if listenerPanelOwnsBar() {
+      // Android treats a panel bottom toolbar as a replacement for the app tabs.
+      // Reserve space for both in the docked panel, with only the stack flexible.
+      VStack(spacing: .none) {
+        stack().flex("1")
+        player()
+        if !viewport.wide { tabs() }
+      }
+      .frame(width: .full, height: .full)
+    } else {
+      stack()
+    }
+  }
+
   var body: some View {
     AppShell(
       style: .docked,
       scroll: .bounded,
       sidebar: ListenerNavigation(navigation: navigation).background(.surface),
       navWidth: sidebarWidth(.md, collapsed: navigation.collapsed),
-      main: NavigationStack(root: Route.home) { route in PerAccount { RouteScreen(route: route) } },
+      main: panel(),
       context: viewport.wide &&
         playback.showQueue &&
         playback.current != none ? PlayingQueue().background(.surface) : none,
       contextWidth: 324.0,
-      footer: VStack(spacing: .none) {
-        RoomBar(session: syra)
-        PlayerBar()
-      },
+      footer: listenerPanelOwnsBar() ? none : player(),
       footerBar: false,
-      bar: BottomBar(
-        [
-          Tab(
-            route: "/",
-            title: String(localized: "syra.common.home", defaultValue: "Home"),
-            icon: "home",
-          ),
-          Tab(route: "/search", title: String.common(.search), icon: "search"),
-          Tab(
-            route: "/live",
-            title: String(localized: "syra.live.title", defaultValue: "Live"),
-            icon: "headphone",
-          ),
-          Tab(
-            route: "/podcasts",
-            title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
-            icon: "mic",
-          ),
-          Tab(
-            route: "/library",
-            title: String(localized: "syra.library.title", defaultValue: "Library"),
-            icon: "playList",
-          ),
-        ],
-      ).selection(Binding(get: selectedTab(pathname), set: { path in go(path) })),
+      bar: listenerPanelOwnsBar() ? none : tabs(),
       drawerOpen: Binding(get: navigation.open, set: { open in navigation.open = open }),
     )
   }
