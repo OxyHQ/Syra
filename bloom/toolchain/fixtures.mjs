@@ -12,9 +12,9 @@ export const podcast = { id: 'show', title: 'Test radio' };
 export const episodes = ['One', 'Two'].map((title, index) => ({
   title,
   id: String(index),
-  duration: 20,
+  duration: index === 0 ? 75 : 139,
   source: 'rss',
-  enclosureUrl: `https://media.test/${index}.wav`,
+  enclosureUrl: index === 0 ? 'https://media.test/0.wav' : 'https://media.test/1.mp3',
   podcastTitle: podcast.title,
 }));
 // A real, finite mono PCM stream. No account, external media or server writes.
@@ -78,17 +78,26 @@ export async function harness(browser, { storageState, respond, locale = 'en-US'
 
     if (route.request().method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     if (origin === 'https://media.test') {
-      const pcm = waveform(75);
+      // Exercise a real compressed track and a PCM episode in one queue.
+      // Neither fixture is packaged with the clients.
+      const mp3 = pathname === '/1.mp3';
+      const audio = mp3
+        ? Buffer.from(
+            await Bun.file(
+              resolve(import.meta.dir, '../../tests/audio/test-song.mp3'),
+            ).arrayBuffer(),
+          )
+        : waveform(75);
       const offset = Number(/^bytes=(\d+)-/.exec(route.request().headers().range)?.[1] ?? 0);
       return route.fulfill({
         headers: {
           ...headers,
           'accept-ranges': 'bytes',
-          'content-range': `bytes ${offset}-${pcm.length - 1}/${pcm.length}`,
+          'content-range': `bytes ${offset}-${audio.length - 1}/${audio.length}`,
         },
         status: 206,
-        body: pcm.subarray(offset),
-        contentType: 'audio/wav',
+        body: audio.subarray(offset),
+        contentType: mp3 ? 'audio/mpeg' : 'audio/wav',
       });
     }
     try {

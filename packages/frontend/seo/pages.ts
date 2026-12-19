@@ -1,7 +1,7 @@
 /**
  * What the served HTML says about each route in `app/`: its title, description
  * and whether search engines may index it. Whether a path EXISTS is not decided
- * here but by Expo Router's route manifest (`scripts/web-routes.js`);
+ * here but by Bloom's file routes (`scripts/web-routes.js`);
  * `__tests__/webSeo.test.ts` holds the two to the same set of routes.
  *
  * Build and edge code only: it carries the whole English locale, so the app must
@@ -16,7 +16,7 @@ export interface PageSection {
 }
 
 /**
- * The text a sitemap page serves inside `#root` until the app renders. Every
+ * The text a sitemap page serves until Bloom mounts. Every
  * claim comes from the README, `docs/` or the app's own strings.
  */
 export interface Landing {
@@ -103,7 +103,7 @@ const COPYRIGHT: Landing = {
 
 export const NOT_FOUND_PAGE = privatePage(en.seo.notFound.title, en.seo.notFound.description);
 
-/** Keyed by Expo Router's path pattern. Order is the sitemap's. */
+/** Keyed by Bloom file route. Order is the sitemap's. */
 export const PAGES: Record<string, PageMeta> = {
   '/': publicPage(en.home.seo.title, en.seo.defaultDescription, HOME),
   '/browse': publicPage(en.browse.seo.title, en.browse.seo.description, BROWSE),
@@ -132,7 +132,6 @@ export const PAGES: Record<string, PageMeta> = {
   '/join-playlist': privatePage(en.seo.defaultTitle, 'Accept an invitation to a Syra playlist.'),
   '/settings': privatePage(en.settings.seo.title, en.settings.seo.description),
   // Expo Router's generated route list.
-  '/_sitemap': privatePage(en.seo.defaultTitle, en.seo.defaultDescription),
 };
 
 /** The pages a crawler can be pointed at: indexable, with no parameter to fill in. */

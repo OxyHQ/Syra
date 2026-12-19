@@ -2,7 +2,13 @@
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "extends": ["@oxy.so/doctor/biome"],
   "files": {
-    "includes": ["!docs/audits", "!**/__fixtures__/*.json", "!packages/backend/data"]
+    "includes": [
+      "!docs/audits",
+      "!**/__fixtures__/*.json",
+      "!packages/backend/data",
+      "!bloom/listener/locales",
+      "!bloom/studio/locales"
+    ]
   },
   "linter": {
     "rules": {
@@ -12,8 +18,6 @@
       "correctness": {
         // New in Biome 2.6; baselined at the bump, tighten in a follow-up
         "noComponentHookFactories": "warn",
-        // Bloom's Button and expo-router's Link render their children inside a <Text>, and
-        // <title> in app/+html.tsx is the web document's head.
         "noReactNativeRawText": {
           "level": "error",
           "options": { "skip": ["Button", "Link", "title"] }
@@ -38,20 +42,6 @@
     }
   },
   "overrides": [
-    {
-      // The home page's text as DOM, rendered into the served HTML: no React Native text rule.
-      "includes": ["packages/frontend/seo/**"],
-      "linter": { "rules": { "correctness": { "noReactNativeRawText": "off" } } }
-    },
-    {
-      "includes": ["**/eas.json"],
-      "json": {
-        "parser": {
-          "allowComments": true,
-          "allowTrailingCommas": true
-        }
-      }
-    },
     {
       "includes": [
         "packages/frontend/**/*.{js,jsx,mjs,cjs}",

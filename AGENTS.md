@@ -1,6 +1,6 @@
 # Syra
 
-Syra is a music streaming platform (syra.fm): a Bun monorepo with an Expo frontend, an Express/Drizzle API, a creator studio and a public SDK.
+Syra is a music streaming platform (syra.fm): a Bun monorepo with Bloom clients, an Express/Drizzle API, and a public SDK.
 
 ## Commands
 
@@ -23,7 +23,8 @@ bun run build                    # every workspace; build:backend, build:fronten
 
 ## Map
 
-- `packages/`: `frontend` (Expo, syra.fm), `backend` (Express API, api.syra.fm), `studio` (creator portal), `sdk` (`@syra.fm/sdk`), `shared-types`, `contracts`.
+- `bloom/listener` and `bloom/studio` are the apps. See [build and release](bloom/README.md).
+- `packages/`: `frontend` (SEO, i18n and web assets), `backend` (Express API, api.syra.fm), `studio` (creator web assets and tests), `sdk` (`@syra.fm/sdk`), `shared-types`, `contracts`.
 - Docs index: [docs/README.md](docs/README.md). Rules that used to live here: [docs/agent-rules/](docs/agent-rules/).
 - Generated episodes and the public MCP server (`api.syra.fm/mcp`): [podcast-generation](docs/podcast-generation.md), [mcp](docs/mcp.md); inference only through `@kaana.ai/sdk` ([ai-routing](docs/ai-routing.md)).
 - Inter-product calls and cutover status: [docs/architecture/first-party-platform.md](docs/architecture/first-party-platform.md), [docs/first-party-sdk.md](docs/first-party-sdk.md).
@@ -36,11 +37,11 @@ bun run build                    # every workspace; build:backend, build:fronten
 - Keep a field out of a response only through `PROTECTED_COLUMNS_BY_TABLE` (`db/schema/protectedColumns.ts`); prefer DTOs that name every key. [server-only-fields](docs/agent-rules/server-only-fields.md).
 - A new zod DTO field gets its storage in the same change: `zodPathsExistInDrizzle.test.ts` fails otherwise, and `tsc` cannot see it. [zod-dto-storage](docs/agent-rules/zod-dto-storage.md).
 - Every image is an Oxy file (`image_assets.oxy_file_id`); audio goes only through `services/oxyFiles/audioStorage.ts`; no audio body goes to `api.syra.fm` (100 MB proxy limit). [oxy-files](docs/agent-rules/oxy-files.md).
-- Server state is TanStack Query, API boundaries are Zod, Zustand holds local-only state; do not mirror remote data in Zustand. [frontend-state](docs/agent-rules/frontend-state.md).
-- Own service calls use the shared workload provider: no internal scopes or client keys. Gate private API calls with `useAuth().canUsePrivateApi`. [oxy-integration](docs/agent-rules/oxy-integration.md).
+- Keep server data scoped to the signed-in user. Validate at the API boundary and clear private client state on sign-out.
+- Own service calls use the shared workload provider: no internal scopes or client keys. Gate private API calls with the authenticated Oxy client. [oxy-integration](docs/agent-rules/oxy-integration.md).
 - First-party never asks people for permissions: this service acts for a person with `actingFor` on what oxy's first-party registry declares (oxy ADR 0066); permissions, scopes and consent are only for third parties.
 - Reviewer access (`compliance.review`) comes from the owning Oxy org role; keep `packages/backend/src/config/applicationPermissions.ts` equal to the oxy registry ([application roles](https://github.com/OxyHQ/oxy/blob/main/docs/auth/application-roles.md)).
-- Biome formats and lints (`bun run lint`); the sonner ban and `EXPO_PUBLIC_*` rules are lint gates ([local notes](docs/agent-rules/lint-and-format.md), [lint and format](https://github.com/OxyHQ/oxy/blob/main/docs/engineering/lint-and-format.md)).
+- Biome formats and lints (`bun run lint`); keep the lint gates ([local notes](docs/agent-rules/lint-and-format.md), [lint and format](https://github.com/OxyHQ/oxy/blob/main/docs/engineering/lint-and-format.md)).
 - Runtime is Bun, including one-shot commands (`deployWorkflow.test.ts`). Production hosts are `syra.fm` and `api.syra.fm`. [deploy](docs/agent-rules/deploy.md).
 
 ## Boundaries
@@ -57,7 +58,7 @@ Ask first:
 
 ## Testing
 
-- Backend, sdk and shared-types use `bun test`; frontend and studio use Jest.
+- All workspaces use `bun test`. For clients run `bun run check:bloom` and `bun run smoke:bloom` with the pinned Chromium shell.
 - After any test-file or test-helper change, also run the package `typecheck`: `bun test` and the build both ignore type errors in tests ([details](docs/agent-rules/typecheck-test-files.md)).
 - Done means: touched packages tested and typechecked (name them when reporting), `bun run lint` clean, `bun run validate:agents-md` passing; `bun run check` is the whole CI gate.
 

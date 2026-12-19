@@ -216,6 +216,11 @@ export async function authenticated(browser) {
             json: {
               data: {
                 episode,
+                persons: [
+                  { name: 'Author', displayName: 'Ada', username: 'ada', role: 'Host' },
+                  { name: 'Guest', personId: 'guest' },
+                  { name: 'Producer', personId: '../private' },
+                ],
                 progressSec: headers.authorization ? progress?.positionSec : undefined,
               },
             },
@@ -494,6 +499,11 @@ export async function authenticated(browser) {
       'PASS queue reorder, duplicates, failed edit, clear, modes, playlist permissions and lyrics',
     );
     await page.goto(`${listener}/episode/episode`);
+    await visible('Hosts & Guests');
+    await button('Ada · Host').waitFor();
+    await button('Guest').waitFor();
+    await visible('Producer');
+    assert.equal(await button('Producer').count(), 0);
     await button('Play').click();
     await played('episode.wav');
     assert.equal(chapterReads, 0);

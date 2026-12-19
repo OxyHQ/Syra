@@ -1,5 +1,5 @@
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { HOME_ABOUT, HOME_HEADING } from '../../packages/frontend/seo/home';
 import { FOOTER_LINKS, HOME_LINKS, MAKER } from '../../packages/frontend/seo/site';
 
@@ -39,22 +39,6 @@ const view = [
 ].join('\n');
 writeFileSync(resolve(import.meta.dir, '../listener/HomeAbout.bloom'), view);
 
-// Reuse the checked-in app art, including the launcher layers.
-for (const [app, project] of [
-  ['listener', 'frontend'],
-  ['studio', 'studio'],
-]) {
-  const dir = resolve(import.meta.dir, '..', app);
-  const { icon, adaptiveIcon } = JSON.parse(readFileSync(resolve(dir, 'bloom.json'), 'utf8')).app;
-  mkdirSync(resolve(dir, 'assets/brand'), { recursive: true });
-  for (const file of [icon, ...Object.values(adaptiveIcon)]) {
-    copyFileSync(
-      resolve(import.meta.dir, '../../packages', project, 'assets/images', basename(file)),
-      resolve(dir, file),
-    );
-  }
-}
-
 // Only carry the labels used by the Bloom apps. Reuse editorial translations,
 // including the repository's regional variants of Portuguese and Chinese.
 const source = resolve(import.meta.dir, '../../packages/frontend/locales');
@@ -72,6 +56,7 @@ const keys = [
   'settings.privacy.showContactInfo',
   'settings.privacy.showOnlineStatus',
   'common.save',
+  'podcast.hostsAndGuests',
   'settings.alerts.privacyError',
   'settings.about.terms',
   'settings.about.privacyPolicy',

@@ -1,20 +1,30 @@
-/**
- * The web app's routes, as Expo Router itself derives them from `app/`: the
- * manifest builder its CLI and server use, over the same file listing.
- */
-const { readdirSync } = require('node:fs');
-const { createRoutesManifest } = require('@expo/router-server/build/routes-manifest');
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PAGES } from '../seo/pages';
 
-function readWebRoutes(appDirectory) {
-  const files = readdirSync(appDirectory, { recursive: true })
-    .map((file) => String(file).replaceAll('\\', '/'))
-    .filter((file) => /\.(?:ts|tsx|js|jsx)$/.test(file))
-    .map((file) => `./${file}`);
-  // `htmlRoutes` leaves out `+not-found`, whose matcher accepts every path.
-  return createRoutesManifest(files, {}).htmlRoutes.map(({ page, namedRegex }) => ({
-    pattern: page.replace(/\/index$/, '') || '/',
-    regex: namedRegex,
-  }));
+function matcher(part) {
+  if (/^\[\.\.\.\w+\]$/.test(part)) return '[^/]+(?:/[^/]+)*';
+  if (/^\[\w+\]$/.test(part)) return '[^/]+';
+  if (!/^[\w-]+$/.test(part)) throw new Error(`Unsupported Bloom route segment ${part}`);
+  return part;
 }
 
-module.exports = { readWebRoutes };
+export function readWebRoutes() {
+  const root = resolve(import.meta.dirname, '../../../bloom/listener/app');
+  const patterns = readdirSync(root, { recursive: true })
+    .map(String)
+    .filter(
+      (file) =>
+        file.endsWith('.bloom') &&
+        !file.endsWith('_layout.bloom') &&
+        !file.endsWith('+not-found.bloom'),
+    )
+    .map((file) => `/${file.replaceAll('\\', '/').slice(0, -6)}`.replace(/\/index$/, '') || '/')
+    .sort();
+  if (JSON.stringify(patterns) !== JSON.stringify(Object.keys(PAGES).sort()))
+    throw new Error('Bloom routes do not match the SEO catalog');
+  return patterns.map((pattern) => ({
+    pattern,
+    regex: pattern === '/' ? '^/$' : `^/${pattern.slice(1).split('/').map(matcher).join('/')}/?$`,
+  }));
+}

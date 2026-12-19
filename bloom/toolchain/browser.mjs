@@ -4,7 +4,9 @@ import { chromium } from 'playwright-core';
 import { listener, studio, catalog, track, podcast, episodes, harness } from './fixtures.mjs';
 import { authenticated } from './authenticated.mjs';
 const responses = {
-  '/api/podcasts/show': { data: { podcast, episodes } },
+  '/api/podcasts/show': {
+    data: { podcast, episodes, persons: [{ name: 'Radio host', linkedArtistId: 'host' }] },
+  },
   '/api/search': { results: catalog, counts: { total: 1 } },
   '/api/tracks/song': track,
   '/api/browse/popular/tracks': catalog,
@@ -37,6 +39,7 @@ try {
       [file, paused],
     );
   await page.goto(`${listener}/podcasts/show`);
+  await button('Radio host').waitFor();
   await button('Play One').click();
   await sound('0.wav');
   await button('Pause').click();
@@ -54,7 +57,12 @@ try {
     'clipped next button',
   );
   await next.click();
-  await sound('1.wav');
+  await sound('1.mp3');
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('video, audio')).some(
+      (el) => el.currentSrc.endsWith('1.mp3') && el.duration > 135 && el.duration < 143,
+    ),
+  );
   await button('Previous').click();
   await sound('0.wav');
   await page.getByLabel('Home', { exact: true }).first().click();

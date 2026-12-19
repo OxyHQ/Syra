@@ -114,6 +114,9 @@ struct Detail: View {
         if !errorText.isEmpty { Text(errorText).liveRegion(.polite) }
         if entry.generated { Text("AI-generated episode").font(.headline) }
         if !entry.description.isEmpty { Text(entry.description) }
+        if category == .episode || category == .podcast {
+          PodcastCredits(persons: data["persons"]?.array ?? data[category.rawValue]?["persons"]?.array ?? [])
+        }
         if category == .artist {
           if let music = data["music"] {
             TrackList(items: collection(music, kind: .track, api: syra.base))

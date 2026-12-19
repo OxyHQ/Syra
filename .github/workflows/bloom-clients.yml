@@ -15,6 +15,9 @@ on:
       - 'bun.lock'
       - 'bunfig.toml'
       - '.github/workflows/bloom-clients.yml'
+      - '.github/workflows/deploy-frontends.yml'
+      - '.github/workflows/deploy-studio.yml'
+      - '.github/workflows/android-release.yml'
   merge_group:
     types: [checks_requested]
 
@@ -38,6 +41,10 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run test:bloom
+      - name: Check committed native inputs and production identity
+        run: |
+          git diff --exit-code -- bloom/listener/HomeAbout.bloom bloom/listener/locales bloom/studio/locales
+          bun bloom/scripts/check-clients.mjs
       - run: bun run build:bloom
       - name: Install the Chromium shell pinned by the Bloom toolchain
         run: bun bloom/toolchain/node_modules/playwright-core/cli.js install --only-shell chromium

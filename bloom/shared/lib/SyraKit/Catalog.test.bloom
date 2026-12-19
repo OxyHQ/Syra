@@ -107,3 +107,14 @@ test("moderation excludes the host, listeners, duplicates and invalid speaker ID
   )
   #expect(removableSpeakers(rows.array ?? [], host: "h") == ["speaker"])
 }
+
+test("podcast credits prioritize valid profile links and ignore publisher hrefs") {
+  let profile = jsonObject(["username": String.encode("ada"), "linkedArtistId": String.encode("artist")])
+  let artist = jsonObject(["username": String.encode("../me"), "linkedArtistId": String.encode("artist"), "personId": String.encode("guest")])
+  let person = jsonObject(["personId": String.encode("guest")])
+  let external = jsonObject(["username": String.encode(".."), "href": String.encode("https://example.invalid")])
+  #expect(creditPath(profile) == "/u/ada")
+  #expect(creditPath(artist) == "/p/artist")
+  #expect(creditPath(person) == "/p/guest")
+  #expect(creditPath(external) == none)
+}

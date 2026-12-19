@@ -43,14 +43,18 @@
       "foreground": "assets/brand/app-icon_foreground.png",
       "background": "assets/brand/app-icon_background.png",
       "monochrome": "assets/brand/app-icon_monochrome.png"
-    }
+    },
+    "build": 2002000
   },
   "config": {
     "api": {
       "debug": "http://localhost:4120/api",
       "release": "https://api.syra.fm/api"
     },
-    "clientId": "oxy_dk_3b5d68c224b7eaf690b2f682fb60399b31e5c7ab87c66181"
+    "clientId": {
+      "debug": "oxy_dk_3b5d68c224b7eaf690b2f682fb60399b31e5c7ab87c66181",
+      "release": "oxy_dk_f80a32569e750851299568718ce518cb0d9a05a962285f3e"
+    }
   },
   "dependencies": {
     "Bloom": "3.0.0",

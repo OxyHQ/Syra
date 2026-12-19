@@ -54,3 +54,31 @@ test('both sites ship Android app links and Studio starts private', async () => 
       );
   }
 });
+
+for (const name of ['listener', 'studio']) {
+  test(`${name} ships standalone Bloom with production endpoints and retires the old worker`, async () => {
+    const dir = resolve(import.meta.dir, '..', name);
+    const web = resolve(dir, '.bloom/dist/web');
+    const { config } = await Bun.file(resolve(dir, 'bloom.json')).json();
+    const chunks = [];
+    for await (const file of new Bun.Glob('*.js').scan(web)) {
+      if (!file.startsWith('_') && file !== 'sw.js')
+        chunks.push(await Bun.file(resolve(web, file)).text());
+    }
+    const source = chunks.join('\n');
+    expect(source.includes(config.clientId.release)).toBe(true);
+    expect(source.includes(config.api.release)).toBe(true);
+    expect(source.includes(config.clientId.debug)).toBe(false);
+    expect(
+      /react-dom\/client|react\.production\.min|react\.transitional\.element|expo-router|__REACT_DEVTOOLS_GLOBAL_HOOK__|@expo\//.test(
+        source,
+      ),
+    ).toBe(false);
+    const sw = await Bun.file(resolve(web, 'sw.js')).text();
+    expect(sw).toContain('registration.unregister()');
+    expect(sw).not.toMatch(/caches\.delete|indexedDB\.deleteDatabase|\.clear\(/);
+    expect(await Bun.file(resolve(web, '_headers')).text()).toContain(
+      '/sw.js\n  Cache-Control: no-store',
+    );
+  });
+}

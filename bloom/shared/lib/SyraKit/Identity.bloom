@@ -19,3 +19,15 @@ public func radioDevice() -> String {
   storage.set(created, for: "deviceId")
   return created
 }
+
+/// Credits can point at an Oxy profile, an artist or a catalog person. Do
+/// not navigate to untrusted publisher hrefs or build a path from raw text.
+public func creditPath(_ person: JSONValue) -> String? {
+  for field in ["username", "linkedArtistId", "personId"] {
+    if let key = person[field]?.string?.trimmed(), validKey(key) {
+      let prefix = field == "username" ? "/u/" : "/p/"
+      return prefix + percentEncoded(key)
+    }
+  }
+  return none
+}

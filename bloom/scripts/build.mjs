@@ -12,7 +12,9 @@ function run(project, ...args) {
 }
 
 const target = process.argv[2];
-if (target === 'test') {
+if (target === 'check') {
+  for (const app of ['shared', 'listener', 'studio']) run(app, 'check');
+} else if (target === 'test') {
   run('shared', 'test');
 } else if (target === 'web' || target === 'android') {
   for (const app of ['listener', 'studio']) {

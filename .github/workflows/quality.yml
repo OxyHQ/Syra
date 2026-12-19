@@ -245,9 +245,7 @@ jobs:
         with:
           mode: guard
       - uses: actions/checkout@v7
-      # Expo SDK 58's CLI (expo lint, jest-expo, expo export) needs Node
-      # 22.13+; the runner's default Node is not guaranteed to be that. Same
-      # pin as deploy-frontends.yml / deploy-studio.yml.
+      # Use the same Node release for the SDK and the Pages builds.
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -286,35 +284,11 @@ jobs:
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
-      # `bun run check` is the whole gate (package.json), in this order:
-      # - doctor:oxy, i18n:check (translation keys, ADR 0055),
-      #   validate:ai-architecture (no inference provider or Kaana call from
-      #   Syra: one-shot AI goes through @oxy.so/core, agents through Alia),
-      #   validate:agents-md (AGENTS.md is paid on every agent session),
-      #   check:bun-pin (the backend image's literal oven/bun tag equals the
-      #   pin, or trails it by a patch on the same minor with a warning).
-      # - typecheck: builds shared-types, contracts and the SDK first (the apps
-      #   consume their dist), then every package.
-      # - check:public-openapi: packages/contracts/openapi.json is what the Zod
-      #   contract generates.
-      # - lint: Biome over every package (root `biome.jsonc`; error-level rules
-      #   fail, the baselined warnings do not), then the minimal Expo ESLint of
-      #   the frontend and the studio (EXPO_PUBLIC_* and React Compiler rules).
-      # - validate:secrets: no issued credential material and no tracked `.env`,
-      #   its fixture tests first. The pre-push hook runs the same scan.
-      # - db:check-locks: every Oxy app shares one Postgres, so no new migration
-      #   may hold a long lock on a hot table (oxy MIGRATION-CONTRACT.md).
-      # - check:migrations: `db:generate` leaves drizzle/ unchanged, so no schema
-      #   edit landed without its migration (it never opens a database).
-      # - check-i18n (frontend key integrity tsc cannot see), check:bundle-imports.
-      # - test: the SDK, the built and packed SDK against the published Oxy
-      #   transport, the frontend and studio (Jest), the performance-gate
-      #   mutation tests, the backend against this job's real Postgres, then
-      #   contracts and shared-types.
+      # Run all repository gates, including the Bloom clients and Pages contracts.
       - name: Check (bun run check)
         run: bun run check
 
-      - name: Export listener frontend
+      - name: Build both Bloom sites
         run: bun run build:frontend
 
       - name: Enforce web bundle budget

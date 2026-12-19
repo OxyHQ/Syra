@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
+import { readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HEAD_MARKER, ROOT_MARKER } from '../../packages/frontend/seo/document';
-import { PAGES } from '../../packages/frontend/seo/pages';
+import { readWebRoutes } from '../../packages/frontend/scripts/web-routes';
 
 import { checkWebBudget } from './budget.mjs';
 
@@ -10,30 +10,10 @@ const frontend = resolve(import.meta.dir, '../../packages/frontend');
 const dist = join(listener, '.bloom/dist/web');
 const html = join(dist, 'index.html');
 
-// Keep one authority for public titles, links, the sitemap and 404s. The existing
-// Pages worker can use Expo's routing table only while the file routes agree.
-function routes(root, extension) {
-  return readdirSync(root, { recursive: true })
-    .filter(
-      (file) =>
-        file.endsWith(extension) && !file.endsWith(`_layout${extension}`) && file !== '+html.tsx',
-    )
-    .map((file) => `/${file.slice(0, -extension.length)}`.replace(/\/index$/, '') || '/')
-    .sort();
-}
-for (const [name, app] of [
-  ['listener', 'frontend'],
-  ['studio', 'studio'],
-]) {
-  const bloom = routes(resolve(import.meta.dir, '..', name, 'app'), '.bloom');
-  const expo = routes(resolve(import.meta.dir, '../../packages', app, 'app'), '.tsx');
-  if (JSON.stringify(bloom) !== JSON.stringify(expo)) throw new Error(`Route mismatch: ${name}`);
-  if (name === 'listener' && bloom.some((path) => path !== '/+not-found' && !PAGES[path])) {
-    throw new Error('Missing SEO metadata for a listener route');
-  }
-}
+// Fail the release if the route table and metadata diverge.
+readWebRoutes();
 const original = readFileSync(html, 'utf8');
-const social = readFileSync(join(frontend, 'public/index.html'), 'utf8')
+const social = readFileSync(join(frontend, 'seo/social.html'), 'utf8')
   .match(/<meta (?:property="og:image|name="twitter:image)[^>]*>/g)
   ?.join('\n');
 if (!social) throw new Error('Missing Syra social card');
@@ -54,6 +34,8 @@ writeFileSync(html, shell);
 for (const file of [
   '.well-known',
   'llms.txt',
+  'sw.js',
+  '_headers',
   'icons',
   'apple-touch-icon.png',
   'social-image.jpg',
@@ -70,7 +52,7 @@ const seo = Bun.spawnSync(['bun', join(frontend, 'scripts/write-web-seo.mjs'), d
 if (!seo.success) process.exit(1);
 
 const studio = resolve(import.meta.dir, '../studio/.bloom/dist/web');
-for (const file of ['.well-known', '_redirects', '_routes.json']) {
+for (const file of ['.well-known', '_redirects', '_routes.json', '_headers', 'sw.js']) {
   cpSync(resolve(import.meta.dir, '../../packages/studio/public', file), join(studio, file), {
     recursive: true,
   });
