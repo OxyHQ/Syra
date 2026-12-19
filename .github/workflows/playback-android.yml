@@ -74,8 +74,22 @@ jobs:
           project="$(sed -n 's/^SESSION_PROJECT=//p' "$RUNNER_TEMP/generate.log")"
           test -s "$project/app/build.gradle.kts"
           install -D tests/android-playback/PlaybackTest.kt "$project/app/src/androidTest/kotlin/fm/syra/session/PlaybackTest.kt"
+          # Verify the generated plugin requests against the same official repository.
+          # A marker outage would otherwise look like an unsupported Kotlin version.
+          for plugin in org.jetbrains.kotlin.android org.jetbrains.kotlin.plugin.compose; do
+            version="$(awk -F'"' -v id="$plugin" '$2 == id { print $4 }' "$project/build.gradle.kts")"
+            test -n "$version"
+            curl -fsS --retry 3 --connect-timeout 15 --max-time 45 -o /dev/null \
+              "https://repo.maven.apache.org/maven2/${plugin//.//}/$plugin.gradle.plugin/$version/$plugin.gradle.plugin-$version.pom"
+            echo "Available on Maven Central: $plugin $version"
+          done
           "$BLOOM_GRADLE" -I "$PWD/tests/android-playback/instrumentation.gradle" -p "$project" \
-            :app:assembleDebug :app:assembleDebugAndroidTest -PbloomArchitectures=x86_64 --max-workers=2
+            :app:assembleDebug :app:assembleDebugAndroidTest -PbloomArchitectures=x86_64 --max-workers=2 \
+            --info > "$RUNNER_TEMP/gradle.log" 2>&1 || {
+              grep -E 'Could not (GET|HEAD)|Failed to get resource|status code|^e: |^FAILURE:' "$RUNNER_TEMP/gradle.log" | tail -35 || true
+              tail -40 "$RUNNER_TEMP/gradle.log"
+              exit 1
+            }
           test_apk="$project/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
           apk="$project/app/build/outputs/apk/debug/app-debug.apk"
           tools="$ANDROID_HOME/build-tools/37.0.0"
