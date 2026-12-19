@@ -1,0 +1,53 @@
+import OxyCore
+import OxyHost
+import SyraKit
+
+/// Only compiled into the offline instrumentation APK. Use the same signed-in
+/// resolver and account observer as the app, without storing a device secret.
+struct ContractPanel: View {
+  private let playback = Playback.shared
+  func owner() -> String { syra.account.session.userId ?? "guest" }
+  @State private var result = ""
+
+  func switchTo(_ name: String) async {
+    do {
+      let http = HTTPClient(baseURL: syra.base)
+      let grant = try await http.get("test/" + name, as: JSONValue.self)
+      guard let token = grant["nonce"]?.string else { return }
+      await syra.account.session.adoptDeviceAccount(
+        accountId: name, sessionId: name, accessToken: token, expiresAt: none,
+      )
+    } catch { result = "No test session" }
+  }
+
+  func reorder() async {
+    do {
+      let client = syra.client()
+      let reply = try await client.get("queue", as: JSONValue.self)
+      guard let queue = savedQueue(reply, api: syra.base),
+        let moved = queue.edit(2, destination: 1) else { return }
+      await playback.play(queue.items, at: queue.current, fromQueue: true)
+      _ = try await client.send(.put, "queue", json: moved.replacement())
+      playback.acceptEdit(queue, after: moved)
+      result = "Edited"
+    } catch { result = "Queue edit failed" }
+  }
+
+  var body: some View {
+    VStack {
+      if owner() == "guest" {
+        Button("Test A").onPress { task { await switchTo("first") } }
+      } else if owner() == "first" {
+        if result.isEmpty {
+          Button("Move duplicate").onPress { task { await reorder() } }
+        } else {
+          HStack {
+            Button("Delay song").onPress { task { await playback.play(playback.items, at: 0) } }
+            Button("Test B").onPress { task { await switchTo("second") } }
+          }
+        }
+      }
+      Text("\(owner()) \(result) row \(playback.index)")
+    }
+  }
+}
