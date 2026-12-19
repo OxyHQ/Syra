@@ -21,8 +21,8 @@ async function launch() {
     'android.intent.action.MAIN',
     '-c',
     'android.intent.category.LAUNCHER',
-    '-p',
-    app,
+    '-n',
+    `${app}/${app.slice(0, -4)}.MainActivity`,
   );
   assert.match(status, /Status: ok/);
   console.log(status);
@@ -35,7 +35,9 @@ async function find(label, tap = false) {
     await shell('uiautomator', 'dump', '/sdcard/guest.xml');
     const xml = await shell('cat', '/sdcard/guest.xml');
     labels = [];
-    for (const [node] of xml.matchAll(/<node [^>]+>/g)) {
+    // Prefer the bottom tab over an identically named shelf heading.
+    const nodes = [...xml.matchAll(/<node [^>]+>/g)];
+    for (const [node] of nodes.reverse()) {
       if (!node.includes(`package="${app}"`)) continue;
       const names = [...node.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]);
       labels.push(...names);
@@ -79,6 +81,7 @@ try {
   if (listener) {
     await find(/Forest Rain/);
     await find(/^Podcasts$/, true);
+    await find(/Discover shows/);
     await find(/Local radio/, true);
     await find(/Play First tone/, true);
     await find(/^Pause$/);

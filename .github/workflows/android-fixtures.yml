@@ -71,7 +71,7 @@ jobs:
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='$PACKAGE'" "$RUNNER_TEMP/badging.txt"
-          grep '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          grep -F "launchable-activity: name='${PACKAGE%.dev}.MainActivity'" "$RUNNER_TEMP/badging.txt"
           grep '^native-code:' "$RUNNER_TEMP/badging.txt" | grep -F "'x86_64'" | grep -F "'arm64-v8a'"
           unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/code.dex"
           grep -aFq 'http://localhost:14120/api' "$RUNNER_TEMP/code.dex"
