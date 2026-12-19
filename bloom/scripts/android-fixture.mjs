@@ -49,7 +49,12 @@ function build(name, generate) {
     const compiler = join(root, 'toolchain/node_modules/.bin/bloom');
     const result = Bun.spawnSync(
       [compiler, 'build', 'android', ...(generate ? ['--generate'] : [])],
-      { cwd, stdout: 'inherit', stderr: 'inherit' },
+      {
+        cwd,
+        env: { ...process.env, BLOOM_ANDROID_ABIS: 'arm64-v8a,x86_64' },
+        stdout: 'inherit',
+        stderr: 'inherit',
+      },
     );
     assert.ok(result.success, 'Bloom Android build failed');
     const app = join(cwd, '.bloom/native/android/app/src/main');

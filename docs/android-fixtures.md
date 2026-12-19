@@ -9,9 +9,11 @@ The fixture workflow builds disposable, debug-signed packages from temporary cop
 | `fm.syra.app.fixture.dev` | Syra-fixture.apk | Browse, search, podcast playback and skipping |
 | `fm.syra.studio.fixture.dev` | SyraStudio-fixture.apk | Guest startup and sign-in gate |
 
+CI installs the archived APK on a fresh x86_64 Android 35 emulator with Wi-Fi and mobile data off. It runs the same server over ADB reverse. The smoke script is for that isolated CI emulator only. The manual steps below also work on ARM64.
+
 ## Run on a clean test device
 
-Use a disposable Android 26 or newer emulator with no accounts or Oxy identity provider. Keep external networking off and use USB debugging or the emulator's local ADB connection. The Oxy SDK remains intact. Never log in, enter credentials or use real uploads. This fixture serves only a read-only Syra catalogue, two generated tones and byte ranges. It rejects account headers, cookies and writes.
+Use a disposable Android 26 or newer ARM64 or x86_64 emulator with no accounts or Oxy identity provider. Keep external networking off and use USB debugging or the emulator's local ADB connection. The Oxy SDK remains intact. Never log in, enter credentials or use real uploads. This fixture serves only a read-only Syra catalogue, two generated tones and byte ranges. It rejects account headers, cookies and writes.
 
 Download the two artifacts for the same commit. Extract into separate directories. Both include the same server. Verify each archive's contents in its own directory with `sha256sum -c SHA256SUMS`. In one directory, run the server with Bun from the project toolchain.
 

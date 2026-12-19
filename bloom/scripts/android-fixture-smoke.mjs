@@ -1,0 +1,100 @@
+// Run only on the job's fresh, offline emulator. Never target a connected phone.
+import assert from 'node:assert/strict';
+import { $ } from 'bun';
+import { port, respond } from './android-fixture-server.mjs';
+
+const app = process.env.PACKAGE;
+assert.equal(process.env.GITHUB_ACTIONS, 'true');
+assert.equal(process.env.ANDROID_SERIAL, 'emulator-5554');
+assert.ok(['fm.syra.app.fixture.dev', 'fm.syra.studio.fixture.dev'].includes(app));
+
+async function shell(...args) {
+  return (await $`timeout 30 adb shell ${args}`.text()).trim();
+}
+
+async function launch() {
+  const status = await shell(
+    'am',
+    'start',
+    '-W',
+    '-a',
+    'android.intent.action.MAIN',
+    '-c',
+    'android.intent.category.LAUNCHER',
+    '-p',
+    app,
+  );
+  assert.match(status, /Status: ok/);
+  console.log(status);
+}
+
+// Use accessible names, never assume coordinates across emulator images.
+async function find(label, tap = false) {
+  let labels = [];
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await shell('uiautomator', 'dump', '/sdcard/guest.xml');
+    const xml = await shell('cat', '/sdcard/guest.xml');
+    labels = [];
+    for (const [node] of xml.matchAll(/<node [^>]+>/g)) {
+      if (!node.includes(`package="${app}"`)) continue;
+      const names = [...node.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]);
+      labels.push(...names);
+      if (!names.some((name) => label.test(name))) continue;
+      const [x, y, right, bottom] = (node.match(/bounds="([^"]+)"/)?.[1].match(/\d+/g) ?? []).map(
+        Number,
+      );
+      if (!(right > x && bottom > y)) continue;
+      if (tap) await shell('input', 'tap', String((x + right) >> 1), String((y + bottom) >> 1));
+      console.log(tap ? 'Tapped' : 'Found', label);
+      return;
+    }
+    await Bun.sleep(500);
+  }
+  assert.fail(`Missing ${label} in ${app}: ${labels.join(', ')}`);
+}
+
+const played = new Set();
+const server = Bun.serve({
+  hostname: '127.0.0.1',
+  port,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    const response = respond(request);
+    if (path.startsWith('/audio/') && request.method === 'GET' && response.ok) played.add(path);
+    console.log(request.method, path, response.status);
+    return response;
+  },
+});
+try {
+  await launch();
+  const listener = app === 'fm.syra.app.fixture.dev';
+  const gate = /Sign in with your Oxy account/;
+  if (listener) {
+    await find(/Forest Rain/);
+    await find(/^Podcasts$/, true);
+    await find(/Local radio/, true);
+    await find(/Play First tone/, true);
+    await find(/^Pause$/);
+    assert.ok(played.has('/audio/0.wav'));
+  } else {
+    await find(gate);
+  }
+  const pid = await shell('pidof', app);
+  assert.ok(pid);
+  await shell('input', 'keyevent', 'HOME');
+  await Bun.sleep(2000);
+  await launch();
+  assert.equal(await shell('pidof', app), pid);
+  if (listener) {
+    await find(/^Pause$/);
+    await find(/^Next track$/, true);
+    await find(/^Pause$/);
+    for (let i = 0; i < 20 && !played.has('/audio/1.wav'); i++) await Bun.sleep(250);
+    assert.ok(played.has('/audio/1.wav'));
+  } else {
+    await find(gate);
+  }
+  console.log('Guest launch and resume passed', app, pid);
+} finally {
+  server.stop(true);
+}

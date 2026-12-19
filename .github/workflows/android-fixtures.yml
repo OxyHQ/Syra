@@ -72,6 +72,7 @@ jobs:
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='$PACKAGE'" "$RUNNER_TEMP/badging.txt"
           grep '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          grep '^native-code:' "$RUNNER_TEMP/badging.txt" | grep -F "'x86_64'" | grep -F "'arm64-v8a'"
           unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/code.dex"
           grep -aFq 'http://localhost:14120/api' "$RUNNER_TEMP/code.dex"
           if grep -aFq 'https://api.syra.fm/api' "$RUNNER_TEMP/code.dex"; then
@@ -90,3 +91,33 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
+      - name: Test the archived APK on a fresh Android 35 emulator
+        env:
+          NAME: ${{ matrix.name }}
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;default;x86_64"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          "$BLOOM_GRADLE" --stop
+          sdkmanager --install "$image"
+          avdmanager create avd --name guest --package "$image" --device pixel_6 <<< no
+          # Grant this ephemeral hosted runner's group access to KVM.
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 2; done' || {
+            tail -40 "$RUNNER_TEMP/guest.log"
+            exit 1
+          }
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell input keyevent 82
+          adb reverse --no-rebind tcp:14120 tcp:14120
+          adb install "$RUNNER_TEMP/fixture/$NAME-fixture.apk"
+          bun bloom/scripts/android-fixture-smoke.mjs
