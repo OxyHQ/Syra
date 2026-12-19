@@ -78,6 +78,15 @@ async function find(label, tap = false) {
   assert.fail(`Missing ${label} in ${app}: ${labels.join(', ')}`);
 }
 
+async function offline() {
+  assert.equal(await shell('getprop', 'ro.kernel.qemu'), '1');
+  assert.equal(await shell('settings', 'get', 'global', 'airplane_mode_on'), '1');
+  assert.equal(await shell('settings', 'get', 'global', 'wifi_on'), '0');
+  const wifi = await shell('cmd', 'wifi', 'status');
+  assert.match(wifi, /Wi-?Fi is disabled/i);
+  console.log('Offline emulator, airplane mode on, wifi disabled');
+}
+
 const getTrace = () => shell('logcat', '-d', '-v', 'raw', '-s', 'SyraAudio:I');
 const key = (name) => shell('input', 'keyevent', `KEYCODE_${name}`);
 const dispatch = (action) => shell('cmd', 'media_session', 'dispatch', action);
@@ -97,18 +106,16 @@ async function state(step, id, expect, min = 0) {
     const log = [...trace.matchAll(/id=(\d+) state=(\w+) ms=(\d+)/g)].at(-1);
     row = log?.[0];
     const dump = await shell('dumpsys', 'media_session');
-    // Android 35 can include an inactive telecom record with state NONE.
-    // An extra active session, or one for another track, must still fail.
-    const active = dump
-      .split(/^\s*active=/m)
-      .slice(1)
-      .filter((section) => section.startsWith('true'));
+    // Android 35 also reports an inactive com.android.music record with state NONE.
+    // Check both the package and active flag of the same session.
+    const records = dump.split(/^\s*package=/m).slice(1);
+    const active = records.filter((section) => /^\s*active=true\s*$/m.test(section));
     states = active.flatMap((section) => [
       ...section.matchAll(/PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+)/g),
     ]);
     const title = id === 0 ? 'First tone' : 'Second tone';
     if (
-      dump.includes(app) &&
+      active[0]?.split(/\s+/)[0] === app &&
       active.length === 1 &&
       active[0].includes(`description=${title}, Local radio`) &&
       states.length === 1 &&
@@ -152,9 +159,7 @@ const server = Bun.serve({
   },
 });
 try {
-  assert.equal(await shell('getprop', 'ro.kernel.qemu'), '1');
-  assert.equal(await shell('settings', 'get', 'global', 'airplane_mode_on'), '1');
-  assert.equal(await shell('settings', 'get', 'global', 'wifi_on'), '0');
+  await offline();
   await launch();
   const pid = await shell('pidof', app);
   assert.match(pid, /^\d+$/);
@@ -224,8 +229,10 @@ try {
   await find(/^Pause$/, true);
   await state('Syra paused', 1, 'PAUSED', position + 1050);
   const trace = await getTrace();
-  assert.equal(trace.match(/Session created/g)?.length, 1);
+  assert.ok(trace.includes('instance=1 '));
+  assert.ok(!/instance=(?!1 )\d+ /.test(trace));
   assert.ok(!trace.includes('Session released'));
+  await offline();
   console.log(
     'PASS one process and session, WAV Home and sleep, locked media controls, HLS, Syra timestamp',
     pid,

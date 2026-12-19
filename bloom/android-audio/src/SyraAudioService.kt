@@ -16,6 +16,10 @@ import androidx.media3.session.MediaSessionService
 
 /** Disposable native probe. There is deliberately no general URL or account input. */
 class SyraAudioService : MediaSessionService() {
+    // The service is created on the main thread. Include the ordinal in each
+    // sample so a rotated log buffer cannot hide a second player on return.
+    private companion object { var creations = 0 }
+    private val instance = ++creations
     private var owned: MediaSession? = null
 
     // Measure ExoPlayer itself. Android's platform PlaybackState position is a
@@ -25,7 +29,7 @@ class SyraAudioService : MediaSessionService() {
         override fun run() {
             val player = owned?.player ?: return
             val state = if (player.isPlaying) "PLAYING" else "STOPPED"
-            Log.i("SyraAudio", "id=${player.currentMediaItem?.mediaId} state=$state ms=${player.currentPosition}")
+            Log.i("SyraAudio", "instance=$instance id=${player.currentMediaItem?.mediaId} state=$state ms=${player.currentPosition}")
             if (player.isPlaying) handler.postDelayed(this, 500)
         }
     }

@@ -117,9 +117,32 @@ jobs:
             fi
             sleep 2
           done
-          adb shell cmd connectivity airplane-mode enable
-          adb shell svc wifi disable
+          # AVD setup can re-enable wifi on first boot. Turn it off before entering
+          # airplane mode, then wait for two consecutive confirmations. Fail closed.
+          adb shell cmd wifi set-wifi-enabled disabled
           adb shell svc data disable
+          sleep 3
+          adb shell cmd connectivity airplane-mode enable
+          offline=0
+          for attempt in {1..18}; do
+            sleep 2
+            if [[ $(adb shell settings get global airplane_mode_on | tr -d '\r') == 1 &&
+                  $(adb shell settings get global wifi_on | tr -d '\r') == 0 ]] &&
+                  adb shell cmd wifi status | grep -iE 'Wi-?Fi is disabled'; then
+              offline=$((offline+1))
+              if ((offline >= 2)); then break; fi
+            else
+              offline=0
+              adb shell svc wifi disable
+              adb shell cmd wifi set-wifi-enabled disabled
+            fi
+          done
+          if ((offline < 2)); then
+            adb shell settings get global airplane_mode_on
+            adb shell settings get global wifi_on
+            adb shell cmd wifi status | head -1
+            exit 1
+          fi
           adb shell settings put system screen_off_timeout 600000
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell input keyevent KEYCODE_MENU
