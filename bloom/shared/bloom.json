@@ -1,7 +1,7 @@
 {
   "name": "SyraShared",
   "bindings": { "AudioWeb": "@syra.fm/sdk@0.27.1" },
-  "platforms": ["android", "web"],
+  "platforms": ["android", "ios", "web"],
   "dependencies": {
     "Bloom": "3.0.0",
     "BloomUI": { "path": "../toolchain/node_modules/@oxy.so/bloom-language-compiler/ui" },

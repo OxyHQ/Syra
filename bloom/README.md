@@ -35,4 +35,6 @@ Before merging, record the last healthy deployment IDs for both projects. Review
 
 PR CI builds both development APKs and checks signatures, package names and launchers. Generation alone is insufficient. Verify the signed upgrade, deep links, auth return, audio focus, background playback and uploads on devices before a store rollout. Start with a build only, then use an internal track. Halt rollout on a regression and ship a fixed build with a higher version code. Store distribution is independent of Pages.
 
-The pinned OxyCore host supports Android and web. There is no supported iOS build in this tree. Existing App Store installations are unchanged. An iOS replacement needs a compatible host, signing and device verification.
+## iOS simulator
+
+The iOS target is experimental. The pinned OxyCore package declares Android and web, but includes native account sources and an iOS provider. CI checks what actually compiles and launches with the pinned toolchain. After setup on macOS, run `../toolchain/node_modules/.bin/bloom build ios` in each app directory. This builds for the simulator only. Existing App Store installations are unchanged. Confirm sign-in, microphone permissions, Live, background audio, links and uploads on devices before considering signing or distribution.

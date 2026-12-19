@@ -1,0 +1,61 @@
+name: Bloom iOS simulator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'bloom/**'
+      - '.github/workflows/bloom-ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run setup:bloom
+      - name: Build both simulator apps without a distribution identity
+        run: |
+          set -euo pipefail
+          failed=0
+          for app in listener studio; do
+            echo "::group::$app"
+            if ! (cd "bloom/$app" && ../toolchain/node_modules/.bin/bloom build ios); then
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      # Match Bloom's scripts/ios-smoke.sh. Use a clean simulator with no account.
+      - name: Install and launch both apps on an iPhone simulator
+        run: |
+          set -euo pipefail
+          runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+          model=$(xcrun simctl list devicetypes -j | jq -er '[.devicetypes[] | select(.productFamily == "iPhone" and (.name | test("Pro$")))] | last | .identifier')
+          device=$(xcrun simctl create "Syra CI" "$model" "$runtime")
+          trap 'xcrun simctl delete "$device"' EXIT
+          xcrun simctl bootstatus "$device" -b
+          for app in listener studio; do
+            packages=("bloom/$app/.bloom/dist/ios/simulator/"*.app)
+            test "${#packages[@]}" -eq 1
+            bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${packages[0]}/Info.plist")
+            xcrun simctl install "$device" "${packages[0]}"
+            xcrun simctl launch "$device" "$bundle"
+            sleep 8
+            running=$(xcrun simctl spawn "$device" launchctl list)
+            grep -F "UIKitApplication:$bundle[" <<<"$running"
+            xcrun simctl terminate "$device" "$bundle"
+          done
