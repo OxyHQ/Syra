@@ -1,0 +1,214 @@
+// Run only on the job's fresh, offline emulator. Never target a connected phone.
+import assert from 'node:assert/strict';
+import { $ } from 'bun';
+import { port, radio } from './radio.mjs';
+
+const app = process.env.PACKAGE;
+assert.equal(process.env.GITHUB_ACTIONS, 'true');
+assert.equal(process.env.ANDROID_SERIAL, 'emulator-5554');
+assert.equal(app, 'fm.syra.app.fixture.background.dev');
+
+async function shell(...args) {
+  return (await $`timeout 30 adb shell ${args}`.text()).trim();
+}
+
+async function launch() {
+  const status = await shell(
+    'am',
+    'start',
+    '-W',
+    '-a',
+    'android.intent.action.MAIN',
+    '-c',
+    'android.intent.category.LAUNCHER',
+    '-n',
+    `${app}/${app.slice(0, -4)}.MainActivity`,
+  );
+  assert.match(status, /Status: ok/);
+  console.log(status);
+  await Bun.sleep(1000);
+}
+
+// Use accessible names, never assume coordinates across emulator images.
+async function find(label, tap = false) {
+  let labels = [];
+  const deadline = Date.now() + 60000;
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
+    // Android can report a null root while the splash screen or a route exits.
+    // Keep each snapshot unique so a missing file can never reuse old controls.
+    const path = `/data/local/tmp/syra-${Date.now()}.xml`;
+    const result = await $`timeout 20 adb shell uiautomator dump ${path}`.quiet().nothrow();
+    const snapshot = await $`adb shell cat ${path}`.quiet().nothrow();
+    const xml = snapshot.stdout.toString();
+    if (!xml.includes('<hierarchy')) {
+      console.log(
+        'Waiting for UI',
+        result.stdout.toString().trim(),
+        result.stderr.toString().trim(),
+      );
+      await Bun.sleep(600);
+      continue;
+    }
+    labels = [];
+    // MediaCard labels its clickable cover, followed by a separate static caption.
+    // Prefer the actual accessible control over a matching caption or shelf title.
+    const nodes = [...xml.matchAll(/<node [^>]+>/g)].reverse();
+    const rank = ([node]) =>
+      Number(node.includes('clickable="true"')) * 2 + Number(/content-desc="[^"]+"/.test(node));
+    if (tap) nodes.sort((a, b) => rank(b) - rank(a));
+    const owners = new Set(nodes.map(([node]) => node.match(/package="([^"]*)"/)?.[1]));
+    if (attempt === 0 || attempt === 5) console.log('UI nodes', nodes.length, [...owners]);
+    for (const [node] of nodes) {
+      const owner = node.match(/package="([^"]*)"/)?.[1];
+      if (owner !== app && owner !== app.slice(0, -4)) continue;
+      const names = [...node.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]);
+      labels.push(...names);
+      if (!names.some((name) => label.test(name))) continue;
+      const [x, y, right, bottom] = (node.match(/bounds="([^"]+)"/)?.[1].match(/\d+/g) ?? []).map(
+        Number,
+      );
+      if (!(right > x && bottom > y)) continue;
+      if (tap) await shell('input', 'tap', String((x + right) >> 1), String((y + bottom) >> 1));
+      const value = names.find((name) => label.test(name));
+      console.log(tap ? 'Tapped' : 'Found', label, value);
+      return value;
+    }
+    await Bun.sleep(500);
+  }
+  assert.fail(`Missing ${label} in ${app}: ${labels.join(', ')}`);
+}
+
+const getTrace = () => shell('logcat', '-d', '-v', 'raw', '-s', 'SyraAudio:I');
+const key = (name) => shell('input', 'keyevent', `KEYCODE_${name}`);
+const dispatch = (action) => shell('cmd', 'media_session', 'dispatch', action);
+const displayOff = async () =>
+  assert.match(await shell('dumpsys', 'power'), /mWakefulness=Asleep|mWakefulness=Dozing/);
+const played = new Set();
+
+async function state(step, id, expect, min = 0) {
+  const end = Date.now() + 11000;
+  let row, states;
+  do {
+    const trace = await getTrace();
+    const log = [...trace.matchAll(/id=(\d+) state=(\w+) ms=(\d+)/g)].at(-1);
+    row = log?.[0];
+    const dump = await shell('dumpsys', 'media_session');
+    states = [...dump.matchAll(/PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+)/g)];
+    if (
+      dump.includes(app) &&
+      states.length === 1 &&
+      states[0][1] === expect &&
+      Number(log?.[1]) === id &&
+      log[2] === (expect === 'PLAYING' ? 'PLAYING' : 'STOPPED') &&
+      Number(log[3]) >= min
+    ) {
+      const ms = Number(log[3]);
+      console.log(step, row, states[0][0]);
+      if (expect === 'PAUSED')
+        assert.ok(Math.abs(ms - Number(states[0][2])) < 350, 'Session and decoder diverged');
+      return ms;
+    }
+    await Bun.sleep(220);
+  } while (Date.now() < end);
+  assert.fail(
+    step +
+      ' wanted ' +
+      id +
+      ' ' +
+      expect +
+      ' >= ' +
+      min +
+      'ms. Got ' +
+      row +
+      ' ' +
+      states.map((x) => x[0]).join(','),
+  );
+}
+
+const server = Bun.serve({
+  hostname: '127.0.0.1',
+  port,
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    const response = await radio(request);
+    if (path.startsWith('/audio/') && request.method === 'GET' && response.ok) played.add(path);
+    console.log(request.method, path, response.status);
+    return response;
+  },
+});
+try {
+  assert.equal(await shell('getprop', 'ro.kernel.qemu'), '1');
+  assert.equal(await shell('settings', 'get', 'global', 'airplane_mode_on'), '1');
+  assert.equal(await shell('settings', 'get', 'global', 'wifi_on'), '0');
+  await launch();
+  const pid = await shell('pidof', app);
+  assert.match(pid, /^\d+$/);
+  await find(/^Podcasts$/, true);
+  await find(/Local radio/, true);
+  await find(/Play First tone/, true);
+  const first = await state('WAV in Syra', 0, 'PLAYING', 500);
+  assert.ok(played.has('/audio/0.wav'));
+  await key('HOME');
+  await Bun.sleep(900);
+  const activity = await shell('dumpsys', 'activity', 'activities');
+  assert.ok(
+    activity
+      .split('\n')
+      .some((line) => line.includes('ResumedActivity') && line.includes('launcher')),
+  );
+  const home = await state('WAV on Home', 0, 'PLAYING', first + 850);
+  const service = await shell('dumpsys', 'activity', 'services', app);
+  assert.match(service, /SyraAudioService/);
+  assert.match(service, /isForeground=true/);
+  await key('SLEEP');
+  let position;
+  try {
+    await Bun.sleep(1200);
+    await displayOff();
+    const lock = await state('Screen off', 0, 'PLAYING', home + 850);
+    await Bun.sleep(2800);
+    await state('Still off', 0, 'PLAYING', lock + 2250);
+    await displayOff();
+    await dispatch('pause');
+    const paused = await state('System pause', 0, 'PAUSED');
+    await Bun.sleep(950);
+    assert.equal(await state('Stays paused', 0, 'PAUSED'), paused);
+    await dispatch('play');
+    await state('System resume', 0, 'PLAYING', paused + 1100);
+    await dispatch('next');
+    const second = await state('System next, HLS', 1, 'PLAYING', 400);
+    assert.ok(played.has('/audio/1.m3u8'));
+    await state('HLS still advancing', 1, 'PLAYING', second + 3200);
+    assert.ok([...played].filter((s) => s.endsWith('.ts')).length >= 2);
+    await displayOff();
+    await dispatch('pause');
+    position = await state('HLS locked pause', 1, 'PAUSED');
+  } finally {
+    await key('WAKEUP');
+    await shell('wm', 'dismiss-keyguard');
+  }
+  await launch();
+  assert.equal(await shell('pidof', app), pid);
+  assert.equal(await state('Returned', 1, 'PAUSED'), position);
+  await find(/^Play$/);
+  const time = await find(/\d+:\d{2}\s*\/\s*\d+:\d{2}/);
+  const visible = time.match(/(\d+):(\d{2})\s*\//);
+  const seconds = Number(visible[1]) * 60 + Number(visible[2]);
+  assert.ok(Math.abs(seconds * 1000 - position) < 1100, 'Incorrect Syra playhead');
+  await $`adb exec-out screencap -p > ${process.env.RUNNER_TEMP}/guest-return.png`;
+  await find(/^Play$/, true);
+  await state('Syra resumed HLS', 1, 'PLAYING', position + 1050);
+  await find(/^Pause$/, true);
+  await state('Syra paused', 1, 'PAUSED', position + 1050);
+  const trace = await getTrace();
+  assert.equal(trace.match(/Session created/g)?.length, 1);
+  assert.ok(!trace.includes('Session released'));
+  console.log(
+    'PASS one process and session, WAV Home and sleep, locked media controls, HLS, Syra timestamp',
+    pid,
+    position,
+    seconds,
+  );
+} finally {
+  server.stop(true);
+}
