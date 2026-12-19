@@ -19,10 +19,7 @@ struct Sleeve: View {
         )
         ZStack {
           let record = side * 0.78
-          ZStack {}
-          .frame(width: record, height: record)
-          .background(.black)
-          .corner(.full)
+          ZStack {}.frame(width: record, height: record).background(.black).corner(.full)
           for index in 0..<4 {
             let diameter = record * (0.9 - Double(index) * 0.11)
             ZStack {}

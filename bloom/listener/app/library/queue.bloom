@@ -4,15 +4,6 @@ import SyraKit
 struct QueueScreen: View {
   private let playback = Playback.shared
 
-  func modeName() -> String {
-    if playback.repeatMode == "all" {
-      return String(localized: "syra.listener.mode_all", defaultValue: "All")
-    }
-    if playback.repeatMode == "one" {
-      return String(localized: "syra.listener.mode", count: 1, defaultValue: "One song")
-    }
-    return String(localized: "syra.listener.mode_off", defaultValue: "Off")
-  }
   var body: some View {
     Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
       AccountGate(
@@ -24,7 +15,9 @@ struct QueueScreen: View {
         )
         .style(.subtle)
         .onPress { playback.toggleShuffle() }
-        Button("\(String(localized:"syra.listener.repeat",defaultValue:"Repeat")) · \(modeName())")
+        Button(
+          "\(String(localized:"syra.listener.repeat",defaultValue:"Repeat")) · \(playback.modeName())",
+        )
         .style(.subtle)
         .onPress { playback.cycleRepeat() }
         QueueEditor()

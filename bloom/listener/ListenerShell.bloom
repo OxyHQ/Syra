@@ -61,6 +61,15 @@ struct ListenerShell: View {
   }
 }
 
+/// The environment also includes the query on a direct search link.
+func sidebarDestination(_ path: String) -> String {
+  if path.hasPrefix("/search") { return "/search" }
+  if path.hasPrefix("/podcasts/") || path.hasPrefix("/episode/") { return "/podcasts" }
+  if path == "/upload" { return "/library/uploads" }
+  if path == "/create-playlist" || path.hasPrefix("/join-playlist") { return "/library" }
+  return path
+}
+
 func selectedTab(_ path: String) -> String {
   if path.hasPrefix("/library") || path == "/upload" || path == "/create-playlist" {
     return "/library"
@@ -128,7 +137,7 @@ struct ListenerNavigation: View {
           .settings,
         ),
       ],
-      selected: pathname,
+      selected: sidebarDestination(pathname),
       onNavigate: { path in if pathname != path { push(href: path) } },
     )
   }
@@ -151,6 +160,7 @@ struct PlayingQueue: View {
             ),
           )
           .style(.plain)
+          .accessibilityState(selected: position == playback.cursor)
           .frame(width: .full)
           .onPress { playback.advance(position - playback.cursor) }
         }

@@ -146,6 +146,9 @@ export async function listenerLayout(browser) {
       await shot('home');
       await page.goto(`${listener}/search?q=Solstice`);
       await play.waitFor();
+      if (width === 1440) {
+        await page.locator('[aria-label="Search"][aria-selected="true"]:visible').first().waitFor();
+      }
       await shot('search');
       await page.goto(`${listener}/library`);
       await page.getByText('Late Summer', { exact: true }).first().waitFor();

@@ -58,6 +58,16 @@ final class Playback {
     repeatMode = prefs.string("repeat") ?? "off"
   }
 
+  func modeName() -> String {
+    if repeatMode == "all" {
+      return String(localized: "syra.listener.mode_all", defaultValue: "All")
+    }
+    if repeatMode == "one" {
+      return String(localized: "syra.listener.mode", count: 1, defaultValue: "One song")
+    }
+    return String(localized: "syra.listener.mode_off", defaultValue: "Off")
+  }
+
   func cycleRepeat() {
     repeatMode = repeatMode == "off" ? "all" : repeatMode == "all" ? "one" : "off"
     accountStore("syra.playback", AccountScope.shared.key).set(repeatMode, for: "repeat")
@@ -306,19 +316,21 @@ struct PlayerControls: View {
           }
           Button(Icon(.shuffle))
           .iconOnly()
-          .style(.plain)
+          .style(playback.shuffle ? .subtle : .plain)
           .label(String(localized: "syra.listener.shuffleQueue", defaultValue: "Shuffle"))
           .accessibilityState(selected: playback.shuffle)
           .onPress { playback.toggleShuffle() }
           Button(Icon(.repeat))
           .iconOnly()
-          .style(.plain)
-          .label(String(localized: "syra.listener.repeat", defaultValue: "Repeat"))
+          .style(playback.repeatMode == "off" ? .plain : .subtle)
+          .label(
+            "\(String(localized:"syra.listener.repeat",defaultValue:"Repeat")) · \(playback.modeName())",
+          )
           .accessibilityState(selected: playback.repeatMode != "off")
           .onPress { playback.cycleRepeat() }
           Button(Icon(.playList))
           .iconOnly()
-          .style(.plain)
+          .style(playback.showQueue ? .subtle : .plain)
           .label(String(localized: "syra.listener.queue", defaultValue: "Queue"))
           .accessibilityState(selected: playback.showQueue)
           .onPress { playback.showQueue = !playback.showQueue }
