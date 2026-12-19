@@ -1,6 +1,6 @@
 --- BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
 +++ BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
-@@ -277,6 +277,6 @@
+@@ -277,6 +277,7 @@
 -  let hashAt = href.firstIndex(of: "#")
 -  let hash = hashAt.map { String(href[$0...]) } ?? ""
 -  let beforeHash = hashAt.map { String(href[..<$0]) } ?? href
