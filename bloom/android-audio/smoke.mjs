@@ -81,8 +81,12 @@ async function find(label, tap = false) {
 const getTrace = () => shell('logcat', '-d', '-v', 'raw', '-s', 'SyraAudio:I');
 const key = (name) => shell('input', 'keyevent', `KEYCODE_${name}`);
 const dispatch = (action) => shell('cmd', 'media_session', 'dispatch', action);
-const displayOff = async () =>
-  assert.match(await shell('dumpsys', 'power'), /mWakefulness=Asleep|mWakefulness=Dozing/);
+const displayOff = async () => {
+  const power = await shell('dumpsys', 'power');
+  const off = power.match(/mWakefulness=Asleep|mWakefulness=Dozing/);
+  assert.ok(off, 'Display should be asleep');
+  console.log('Display', off[0]);
+};
 const played = new Set();
 
 async function state(step, id, expect, min = 0) {
@@ -93,9 +97,20 @@ async function state(step, id, expect, min = 0) {
     const log = [...trace.matchAll(/id=(\d+) state=(\w+) ms=(\d+)/g)].at(-1);
     row = log?.[0];
     const dump = await shell('dumpsys', 'media_session');
-    states = [...dump.matchAll(/PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+)/g)];
+    // Android 35 can include an inactive telecom record with state NONE.
+    // An extra active session, or one for another track, must still fail.
+    const active = dump
+      .split(/^\s*active=/m)
+      .slice(1)
+      .filter((section) => section.startsWith('true'));
+    states = active.flatMap((section) => [
+      ...section.matchAll(/PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+)/g),
+    ]);
+    const title = id === 0 ? 'First tone' : 'Second tone';
     if (
       dump.includes(app) &&
+      active.length === 1 &&
+      active[0].includes(`description=${title}, Local radio`) &&
       states.length === 1 &&
       states[0][1] === expect &&
       Number(log?.[1]) === id &&
@@ -103,7 +118,7 @@ async function state(step, id, expect, min = 0) {
       Number(log[3]) >= min
     ) {
       const ms = Number(log[3]);
-      console.log(step, row, states[0][0]);
+      console.log(step, title, row, states[0][0]);
       if (expect === 'PAUSED')
         assert.ok(Math.abs(ms - Number(states[0][2])) < 350, 'Session and decoder diverged');
       return ms;
@@ -149,17 +164,25 @@ try {
   const first = await state('WAV in Syra', 0, 'PLAYING', 500);
   assert.ok(played.has('/audio/0.wav'));
   await key('HOME');
-  await Bun.sleep(900);
-  const activity = await shell('dumpsys', 'activity', 'activities');
-  assert.ok(
-    activity
+  await Bun.sleep(1100);
+  let launcher;
+  for (let i = 0; i < 10 && !launcher; i++) {
+    const activity = await shell('dumpsys', 'activity', 'activities');
+    launcher = activity
       .split('\n')
-      .some((line) => line.includes('ResumedActivity') && line.includes('launcher')),
-  );
+      .find((line) => line.includes('ResumedActivity') && /launcher/i.test(line));
+    if (!launcher) await Bun.sleep(300);
+  }
+  assert.ok(launcher, 'System Home never resumed');
+  console.log('System Home resumed', launcher.trim());
   const home = await state('WAV on Home', 0, 'PLAYING', first + 850);
   const service = await shell('dumpsys', 'activity', 'services', app);
   assert.match(service, /SyraAudioService/);
-  assert.match(service, /isForeground=true/);
+  const foreground = service
+    .split('\n')
+    .find((line) => line.includes('isForeground=true') || /foregroundId=[1-9]/.test(line));
+  assert.ok(foreground, 'Audio service was not in the foreground');
+  console.log('Foreground service active');
   await key('SLEEP');
   let position;
   try {

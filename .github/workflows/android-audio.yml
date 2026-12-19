@@ -128,7 +128,8 @@ jobs:
           adb install "$RUNNER_TEMP/guest.apk"
           bun bloom/android-audio/smoke.mjs fixture-source || {
             adb logcat -d -s SyraAudio:I | tail -22 || true
-            adb shell dumpsys media_session | grep -E 'PlaybackState|description=|active=' | head -12 || true
+            adb shell dumpsys media_session | grep -E 'PlaybackState|description=|active=|package=' | head -18 || true
+            adb shell dumpsys activity services "$PACKAGE" | grep -E 'SyraAudioService|foregroundId|isForeground' | head -8 || true
             adb shell dumpsys power | grep 'mWakefulness=' | head -2 || true
             adb exec-out screencap -p > "$RUNNER_TEMP/guest-screen.png"
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
