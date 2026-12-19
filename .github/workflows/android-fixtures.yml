@@ -1,0 +1,153 @@
+name: Android guest fixtures
+
+# Only this test harness and an explicit manual run build these local-only packages.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-fixtures.yml'
+      - 'bloom/scripts/android-fixture*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: listener
+            name: Syra
+            package: fm.syra.app.fixture.dev
+          - app: studio
+            name: SyraStudio
+            package: fm.syra.studio.fixture.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.4.1'
+          cache-read-only: true
+      # The image sets GRADLE_HOME to its own Gradle. Bloom checks that before
+      # PATH, where setup-gradle installed the release toolchain's version.
+      - name: Select Gradle for the Bloom compiler
+        run: |
+          set -euo pipefail
+          gradle="$(command -v gradle)"
+          "$gradle" --version | grep -Fx 'Gradle 9.4.1'
+          echo "BLOOM_GRADLE=$gradle" >> "$GITHUB_ENV"
+      - name: Install the Android 37 platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bun run setup:bloom
+      - run: bun test bloom/scripts/android-fixture.test.mjs
+      - name: Build the isolated guest client
+        run: bun bloom/scripts/android-fixture.mjs "${{ matrix.app }}"
+      - name: Check the APK, packaged endpoint and launcher
+        env:
+          NAME: ${{ matrix.name }}
+          APP: ${{ matrix.app }}
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="bloom/$APP/.bloom/dist/fixture/$NAME-fixture.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='$PACKAGE'" "$RUNNER_TEMP/badging.txt"
+          grep -F "launchable-activity: name='${PACKAGE%.dev}.MainActivity'" "$RUNNER_TEMP/badging.txt"
+          grep '^native-code:' "$RUNNER_TEMP/badging.txt" | grep -F "'x86_64'" | grep -F "'arm64-v8a'"
+          unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/code.dex"
+          grep -aFq 'http://localhost:14120/api' "$RUNNER_TEMP/code.dex"
+          if grep -aFq 'https://api.syra.fm/api' "$RUNNER_TEMP/code.dex"; then
+            echo 'Unexpected public API in fixture'
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/fixture"
+          cp "$apk" bloom/scripts/android-fixture-server.mjs docs/android-fixtures.md "$RUNNER_TEMP/fixture/"
+          cd "$RUNNER_TEMP/fixture"
+          sha256sum *.apk android-fixture-server.mjs > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-fixture-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/fixture/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Test the archived APK on a fresh Android 35 emulator
+        env:
+          NAME: ${{ matrix.name }}
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;default;x86_64"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          "$BLOOM_GRADLE" --stop
+          sdkmanager --install "$image"
+          # Pin the AVD directory for both Java command-line tools and the emulator.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name guest --package "$image" --device pixel_6 <<< no
+          test -s "$ANDROID_AVD_HOME/guest.ini"
+          emulator -list-avds | grep -Fx guest
+          # Grant this ephemeral hosted runner's group access to KVM.
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_SERIAL=emulator-5554
+          adb start-server
+          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ $(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS > deadline )); then
+              tail -40 "$RUNNER_TEMP/guest.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings put system screen_off_timeout 600000
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell input keyevent KEYCODE_MENU
+          adb shell wm dismiss-keyguard
+          adb reverse --no-rebind tcp:14120 tcp:14120
+          adb install "$RUNNER_TEMP/fixture/$NAME-fixture.apk"
+          bun bloom/scripts/android-fixture-smoke.mjs || {
+            adb exec-out screencap -p > "$RUNNER_TEMP/guest-screen.png"
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
+            adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
+            exit 1
+          }
+      - name: Retain the offline guest screens for visual review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-guest-screen
+          path: ${{ runner.temp }}/guest-*.png
+          if-no-files-found: ignore
+          retention-days: 1

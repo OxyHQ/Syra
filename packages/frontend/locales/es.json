@@ -302,6 +302,7 @@
       "description": "Tu biblioteca de música"
     },
     "title": "Tu biblioteca",
+    "tab": "Biblioteca",
     "continueListening": "Continúa escuchando",
     "likedSongs": "Canciones que te gustan",
     "createPlaylist": "Crear playlist",

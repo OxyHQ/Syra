@@ -302,6 +302,7 @@
       "description": "La tua libreria musicale"
     },
     "title": "La tua libreria",
+    "tab": "Libreria",
     "continueListening": "Continua ad ascoltare",
     "likedSongs": "Brani che ti piacciono",
     "createPlaylist": "Crea playlist",
