@@ -50,11 +50,15 @@ async function find(label, tap = false) {
       continue;
     }
     labels = [];
-    // Prefer the bottom tab over an identically named shelf heading.
-    const nodes = [...xml.matchAll(/<node [^>]+>/g)];
+    // MediaCard labels its clickable cover, followed by a separate static caption.
+    // Prefer the actual accessible control over a matching caption or shelf title.
+    const nodes = [...xml.matchAll(/<node [^>]+>/g)].reverse();
+    const rank = ([node]) =>
+      Number(node.includes('clickable="true"')) * 2 + Number(/content-desc="[^"]+"/.test(node));
+    if (tap) nodes.sort((a, b) => rank(b) - rank(a));
     const owners = new Set(nodes.map(([node]) => node.match(/package="([^"]*)"/)?.[1]));
     if (attempt === 0 || attempt === 5) console.log('UI nodes', nodes.length, [...owners]);
-    for (const [node] of nodes.reverse()) {
+    for (const [node] of nodes) {
       const owner = node.match(/package="([^"]*)"/)?.[1];
       if (owner !== app && owner !== app.slice(0, -4)) continue;
       const names = [...node.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]);
@@ -106,6 +110,7 @@ try {
     await find(/Local radio/, true);
     await find(/Play First tone/, true);
     await find(/^Pause$/);
+    for (let i = 0; i < 20 && !played.has('/audio/0.wav'); i++) await Bun.sleep(250);
     assert.ok(played.has('/audio/0.wav'));
     await mediaState('First tone');
   } else {
