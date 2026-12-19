@@ -17,6 +17,7 @@ patch -f -F 0 -p0 < "$fixes/ios-route.patch"
 patch -f -F 0 -p0 < "$fixes/ios-dialog.patch"
 if [[ "$1" == listener ]]; then
   patch -f -F 0 -p0 < "$fixes/ios-media-width.patch"
+  patch -f -F 0 -p0 < "$fixes/ios-shell.patch"
 fi
 # Match the runner's simulator architecture. No device or distribution target.
 xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug \

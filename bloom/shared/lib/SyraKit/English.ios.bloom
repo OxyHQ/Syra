@@ -1,2 +1,0 @@
-// Native OxyAccountUI compiles its EnglishText table into the app, as on Android.
-func registerAccountEnglish() {}

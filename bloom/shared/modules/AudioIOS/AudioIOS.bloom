@@ -1,3 +1,0 @@
-extern native "AudioIOS" {
-  @extern("syraPutAudioIOS") public func syraPutAudioIOS(_ file: String, _ url: String, _ mime: String, _ size: Int) async throws -> Bool
-}

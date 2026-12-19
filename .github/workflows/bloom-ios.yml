@@ -28,37 +28,47 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run setup:bloom
       - name: Build both simulator apps without a distribution identity
+        id: compile
         run: |
           set -euo pipefail
           failed=0
-          swiftc -swift-version 6 -parse-as-library bloom/shared/modules/AudioIOS/ios/AudioIOS.swift \
+          apps=()
+          swiftc -swift-version 6 -parse-as-library bloom/shared/modules/AudioNative/ios/AudioNative.swift \
             bloom/scripts/AudioUploadChecks.swift -o "$RUNNER_TEMP/upload-checks" && \
             "$RUNNER_TEMP/upload-checks" || failed=1
           for app in listener studio; do
             echo "::group::$app"
-            if ! bash bloom/scripts/ios-simulator.sh "$app"; then
+            if bash bloom/scripts/ios-simulator.sh "$app"; then
+              apps+=("$app")
+            else
               failed=1
             fi
             echo "::endgroup::"
           done
+          echo "apps=${apps[*]}" >> "$GITHUB_OUTPUT"
           exit "$failed"
       # Match Bloom's scripts/ios-smoke.sh. Use a clean simulator with no account.
-      - name: Install and launch both apps on an iPhone simulator
+      - name: Install and launch each successful build on an iPhone simulator
+        if: ${{ !cancelled() && steps.compile.outputs.apps != '' }}
+        env:
+          APPS: ${{ steps.compile.outputs.apps }}
         run: |
           set -euo pipefail
-          runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+          runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.isAvailable and (.identifier | contains(".SimRuntime.iOS-")))] | last | .identifier')
           model=$(xcrun simctl list devicetypes -j | jq -er '[.devicetypes[] | select(.productFamily == "iPhone" and (.name | test("Pro$")))] | last | .identifier')
           device=$(xcrun simctl create "Syra CI" "$model" "$runtime")
           trap 'xcrun simctl delete "$device"' EXIT
           xcrun simctl bootstatus "$device" -b
-          for app in listener studio; do
+          for app in $APPS; do
             packages=("bloom/$app/.bloom/dist/ios/simulator/"*.app)
             test "${#packages[@]}" -eq 1
             bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${packages[0]}/Info.plist")
             xcrun simctl install "$device" "${packages[0]}"
-            xcrun simctl launch "$device" "$bundle"
+            pid=$(xcrun simctl launch "$device" "$bundle" | awk '{print $NF}')
+            [[ "$pid" =~ ^[0-9]+$ ]]
             sleep 8
             running=$(xcrun simctl spawn "$device" launchctl list)
-            grep -F "UIKitApplication:$bundle[" <<<"$running"
+            awk -v pid="$pid" '$1 == pid {print; found=1} END {exit !found}' <<<"$running"
+            echo "$app ($bundle) running after 8 seconds"
             xcrun simctl terminate "$device" "$bundle"
           done

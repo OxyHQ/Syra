@@ -24,7 +24,7 @@ nonisolated func syraAudioRequest(_ url: String, _ mime: String, _ size: Int) ->
 }
 
 // The picker returns an app-local file copy. Upload it directly, outside the Oxy client.
-nonisolated func syraPutAudioIOS(_ file: String, _ url: String, _ mime: String, _ size: Int) async throws -> Bool {
+nonisolated func syraPutAudio(_ file: String, _ url: String, _ mime: String, _ size: Int) async throws -> Bool {
   guard let source = URL(string: file), source.isFileURL,
     let request = syraAudioRequest(url, mime, size)
   else { return false }
