@@ -28,6 +28,10 @@ class PlaybackTest : Instrumentation() {
     private val app = "fm.syra.app.dev"
     private val output = StringBuilder()
     private var stage = "startup"
+        set(value) {
+            field = value
+            sendStatus(1, Bundle().apply { putString("stage", value) })
+        }
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -40,6 +44,7 @@ class PlaybackTest : Instrumentation() {
             check(shell("getprop ro.kernel.qemu").trim() == "1")
             check(shell("settings get global airplane_mode_on").trim() == "1")
             check(shell("settings get global wifi_on").trim() == "0")
+            stage = "listener launcher"
             val launch = requireNotNull(targetContext.packageManager.getLaunchIntentForPackage(app))
             startActivitySync(launch)
             val info = targetContext.packageManager.getServiceInfo(
@@ -78,7 +83,9 @@ class PlaybackTest : Instrumentation() {
         val sessions = shell("dumpsys media_session").split(Regex("(?m)^\\s*package=")).drop(1)
             .filter { Regex("(?m)^\\s*active=true\\s*$").containsMatchIn(it) }
         check(sessions.size == 1 && sessions.single().startsWith(app))
-        output.appendLine("$label index=$index seconds=$seconds")
+        val result = "$label index=$index seconds=$seconds"
+        sendStatus(1, Bundle().apply { putString("observed", result) })
+        output.appendLine(result)
         return seconds
     }
 
@@ -171,7 +178,9 @@ class PlaybackTest : Instrumentation() {
         pending.join()
         delay(1800)
         check(withContext(Dispatchers.Main) { player.player == null && player.items.isEmpty() })
-        check(!shell("dumpsys activity services $app").contains("isForeground=true"))
+        stage = "service shutdown"
+        check(!Regex("isForeground=true|foregroundId=[1-9]").containsMatchIn(shell("dumpsys activity services $app")))
+        check(!Regex("(?m)^\\s*active=true\\s*$").containsMatchIn(shell("dumpsys media_session")))
         output.appendLine("PASS delayed A discarded after B")
     }
 }

@@ -42,8 +42,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "9d2c99581a5ca67b10800f9f2ff49df4a3efb406"
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 build --locked -p bloomc --bin bloom
-          sha256sum target/debug/bloom
-          echo "BLOOM_TEST=$PWD/target/debug/bloom" >> "$GITHUB_ENV"
+          # Keep only the executable while the runner holds an SDK, an AVD and both APKs.
+          cp target/debug/bloom "$RUNNER_TEMP/bloom"
+          sha256sum "$RUNNER_TEMP/bloom"
+          echo "BLOOM_TEST=$RUNNER_TEMP/bloom" >> "$GITHUB_ENV"
+          cargo +1.97.0 clean
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
@@ -204,22 +207,33 @@ jobs:
           adb shell input keyevent KEYCODE_MENU
           adb shell wm dismiss-keyguard
           adb reverse --no-rebind tcp:14120 tcp:14120
+          df -h "$RUNNER_TEMP"
           adb install "$RUNNER_TEMP/listener.apk"
           adb install -t "$RUNNER_TEMP/test.apk"
           bun tests/android-playback/catalogue.mjs > "$RUNNER_TEMP/catalogue.log" 2>&1 &
           server=$!
-          trap 'kill "$server" || true; adb emu kill || true' EXIT
+          trap 'kill "$server" || true; timeout 10 adb emu kill || true' EXIT
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:14120/api/test/episodes >/dev/null
-          timeout 230 adb shell am instrument -w -r "$PACKAGE.test/fm.syra.session.PlaybackTest" | tee "$RUNNER_TEMP/instrumentation.log"
-          if ! grep -Fq 'PASS Syra Android playback' "$RUNNER_TEMP/instrumentation.log" ||
+          # Keep the ADB exit code and all checkpoints even on a transport failure.
+          status=0
+          timeout 230 adb shell am instrument -w -r "$PACKAGE.test/fm.syra.session.PlaybackTest" 2>&1 \
+            | tee "$RUNNER_TEMP/instrumentation.log" || status=$?
+          if [[ $status != 0 ]] || ! grep -Fq 'PASS Syra Android playback' "$RUNNER_TEMP/instrumentation.log" ||
              ! grep -Fq 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/instrumentation.log" ||
              ! curl -fsS http://127.0.0.1:14120/api/test/result; then
+            echo "Instrumentation exit $status"
             cat "$RUNNER_TEMP/catalogue.log"
-            adb shell dumpsys media_session | grep -E 'PlaybackState|active=|package=' | head -18 || true
-            adb shell dumpsys activity services "$PACKAGE" | grep -E 'SyraAudioService|foregroundId|isForeground' | head -8 || true
-            adb shell dumpsys power | grep 'mWakefulness=' | head -2 || true
-            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
-            adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
+            df -h "$RUNNER_TEMP"
+            timeout 5 adb get-state || true
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -25 "$RUNNER_TEMP/guest.log"
+              exit 1
+            fi
+            timeout 10 adb shell dumpsys media_session | grep -E 'PlaybackState|active=|package=' | head -18 || true
+            timeout 10 adb shell dumpsys activity services "$PACKAGE" | grep -E 'SyraAudioService|foregroundId|isForeground' | head -8 || true
+            timeout 10 adb shell dumpsys power | grep 'mWakefulness=' | head -2 || true
+            timeout 10 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
+            timeout 10 adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
             exit 1
           fi
       - name: Check browser parity for both clients with the candidate listener compiler
