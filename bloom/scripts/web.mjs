@@ -52,7 +52,7 @@ const seo = Bun.spawnSync(['bun', join(frontend, 'scripts/write-web-seo.mjs'), d
 if (!seo.success) process.exit(1);
 
 const studio = resolve(import.meta.dir, '../studio/.bloom/dist/web');
-for (const file of ['.well-known', '_redirects', '_routes.json', '_headers', 'sw.js']) {
+for (const file of ['.well-known', '_routes.json', '_headers', 'sw.js']) {
   cpSync(resolve(import.meta.dir, '../../packages/studio/public', file), join(studio, file), {
     recursive: true,
   });

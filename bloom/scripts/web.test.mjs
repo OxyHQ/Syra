@@ -82,3 +82,12 @@ for (const name of ['listener', 'studio']) {
     );
   });
 }
+
+test('Studio lets Pages serve the shell on direct visits without a redirect loop', async () => {
+  const dir = resolve(import.meta.dir, '../studio/.bloom/dist/web');
+  // The absence of a top-level 404 page enables the built-in SPA fallback.
+  for (const file of ['404.html', '_redirects']) {
+    expect(await Bun.file(resolve(dir, file)).exists()).toBe(false);
+  }
+  expect(await Bun.file(resolve(dir, 'entry.js')).exists()).toBe(true);
+});

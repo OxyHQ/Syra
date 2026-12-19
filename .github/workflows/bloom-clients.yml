@@ -80,6 +80,14 @@ jobs:
         with:
           gradle-version: '9.4.1'
           cache-read-only: true
+      # The image sets GRADLE_HOME to its own Gradle. Bloom checks that before
+      # PATH, where setup-gradle installed the release toolchain's version.
+      - name: Select Gradle for the Bloom compiler
+        run: |
+          set -euo pipefail
+          gradle="$(command -v gradle)"
+          "$gradle" --version | grep -Fx 'Gradle 9.4.1'
+          echo "BLOOM_GRADLE=$gradle" >> "$GITHUB_ENV"
       - name: Install the Android 37 platform and build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
       - run: bun run setup:bloom
