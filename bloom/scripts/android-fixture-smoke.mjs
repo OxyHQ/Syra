@@ -99,7 +99,7 @@ try {
   if (listener) {
     await find(/Forest Rain/);
     await find(/^Search$/);
-    await find(/^Library$/);
+    await find(/^Your Library$/);
     await find(/^Podcasts$/, true);
     await find(/Discover shows/);
     await find(/Local radio/, true);
