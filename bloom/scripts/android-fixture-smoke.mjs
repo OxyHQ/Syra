@@ -99,7 +99,8 @@ try {
   if (listener) {
     await find(/Forest Rain/);
     await find(/^Search$/);
-    await find(/^Your Library$/);
+    await find(/^Library$/);
+    await $`adb exec-out screencap -p > ${process.env.RUNNER_TEMP}/guest-tabs.png`;
     await find(/^Podcasts$/, true);
     await find(/Discover shows/);
     await find(/Local radio/, true);
@@ -127,6 +128,7 @@ try {
     for (let i = 0; i < 20 && !played.has('/audio/1.wav'); i++) await Bun.sleep(250);
     assert.ok(played.has('/audio/1.wav'));
     await mediaState('Second tone');
+    await $`adb exec-out screencap -p > ${process.env.RUNNER_TEMP}/guest-player.png`;
   } else {
     await find(gate);
   }

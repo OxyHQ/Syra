@@ -143,11 +143,11 @@ jobs:
             adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
             exit 1
           }
-      - name: Retain the offline emulator screen on UI failure
-        if: failure()
+      - name: Retain the offline guest screens for visual review
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}-guest-screen
-          path: ${{ runner.temp }}/guest-screen.png
+          path: ${{ runner.temp }}/guest-*.png
           if-no-files-found: ignore
           retention-days: 1

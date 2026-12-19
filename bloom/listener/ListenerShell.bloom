@@ -47,7 +47,10 @@ struct ListenerShell: View {
         ),
         Tab(
           route: "/library",
-          title: String(localized: "syra.library.title", defaultValue: "Library"),
+          title: listenerPanelOwnsBar() ? String(
+            localized: "syra.library.tab",
+            defaultValue: "Library",
+          ) : String(localized: "syra.library.title", defaultValue: "Library"),
           icon: "playList",
         ),
       ],
@@ -64,6 +67,8 @@ struct ListenerShell: View {
         if !viewport.wide { tabs() }
       }
       .frame(width: .full, height: .full)
+      .safeAreaPadding(.bottom)
+      .background(.surface)
     } else {
       stack()
     }
