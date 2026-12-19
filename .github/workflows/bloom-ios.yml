@@ -31,6 +31,9 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
+          swiftc -swift-version 6 -parse-as-library bloom/shared/modules/AudioIOS/ios/AudioIOS.swift \
+            bloom/scripts/AudioUploadChecks.swift -o "$RUNNER_TEMP/upload-checks" && \
+            "$RUNNER_TEMP/upload-checks" || failed=1
           for app in listener studio; do
             echo "::group::$app"
             if ! bash bloom/scripts/ios-simulator.sh "$app"; then

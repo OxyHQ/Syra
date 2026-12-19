@@ -18,8 +18,8 @@ patch -f -F 0 -p0 < "$fixes/ios-dialog.patch"
 if [[ "$1" == listener ]]; then
   patch -f -F 0 -p0 < "$fixes/ios-media-width.patch"
 fi
-# Mirror the compiler's simulator-only invocation in bloomc/src/standalone.rs.
+# Match the runner's simulator architecture. No device or distribution target.
 xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/DerivedData" \
-  "CONFIGURATION_BUILD_DIR=$destination" build
+  "ARCHS=$(uname -m)" "CONFIGURATION_BUILD_DIR=$destination" build
 test -x "$destination/$name.app/$name"
