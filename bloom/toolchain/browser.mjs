@@ -4,9 +4,17 @@ import { chromium } from 'playwright-core';
 import { listener, studio, catalog, track, podcast, episodes, harness } from './fixtures.mjs';
 import { listenerLayout } from './listener.mjs';
 import { authenticated } from './authenticated.mjs';
+const longTitle = 'A long episode title that must leave room for playback controls';
 const responses = {
   '/api/podcasts/show': {
-    data: { podcast, episodes, persons: [{ name: 'Radio host', linkedArtistId: 'host' }] },
+    data: {
+      podcast,
+      episodes: [
+        { ...episodes[0], title: longTitle, coverArt: listener + '/favicon.ico' },
+        episodes[1],
+      ],
+      persons: [{ name: 'Radio host', linkedArtistId: 'host' }],
+    },
   },
   '/api/search': { results: catalog, counts: { total: 1 } },
   '/api/tracks/song': track,
@@ -14,6 +22,48 @@ const responses = {
   '/api/podcasts': { podcasts: [podcast] },
   '/api/rooms': { rooms: [{ id: 'room', title: 'Open mic' }] },
 };
+
+// Reproduce a privacy filter blocking the optional script injected by the edge.
+// A blocking script here guarantees the error precedes the module's first paint.
+async function startup(browser, origin, missingEntry) {
+  const { context, page } = await harness(browser, { respond: () => ({ json: {} }) });
+  const dir = origin === listener ? 'listener' : 'studio';
+  const shell = await Bun.file(
+    new URL(`../${dir}/.bloom/dist/web/index.html`, import.meta.url),
+  ).text();
+  const beacon = 'https://static.cloudflareinsights.com/beacon.min.js';
+  let documents = 0;
+  let blocked = 0;
+  await page.route(origin + '/', (route) => {
+    documents++;
+    if (documents > 2) return route.abort();
+    return route.fulfill({
+      contentType: 'text/html',
+      body: missingEntry
+        ? shell
+        : shell.replace('</body>', `<script src="${beacon}"></script></body>`),
+    });
+  });
+  await page.route(beacon, (route) => {
+    blocked++;
+    return route.abort();
+  });
+  if (missingEntry) await page.route('**/entry.js*', (route) => route.abort());
+  try {
+    await page.goto(origin, { waitUntil: 'commit' });
+    if (missingEntry) {
+      await page.locator('[data-bloom-boot-failure]').waitFor();
+      assert.equal(documents, 2, 'retry a broken entry once');
+    } else {
+      await page.locator('#root button:visible').first().waitFor();
+      assert.equal(blocked, 1);
+      assert.equal(documents, 1, 'analytics must not restart the app');
+      assert.doesNotMatch(await page.locator('body').innerText(), /The app could not start/);
+    }
+  } finally {
+    await context.close();
+  }
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
@@ -41,7 +91,7 @@ try {
     );
   await page.goto(`${listener}/podcasts/show`);
   await button('Radio host').waitFor();
-  await button('Play One').click();
+  await button(`Play ${longTitle}`).click();
   await sound('0.wav');
   await button('Pause').click();
   await sound('0.wav', true);
@@ -52,11 +102,18 @@ try {
     .first()
     .waitFor();
   const next = button('Next track');
-  const rect = await next.boundingBox();
-  assert.ok(
-    rect && rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width,
-    'clipped next button',
-  );
+  for (const width of [320, 390, 1024, 1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.waitForFunction((w) => window.innerWidth === w, width);
+    for (const control of [button('Pause'), next]) {
+      const rect = await control.boundingBox();
+      assert.ok(
+        rect && rect.x >= 0 && rect.x + rect.width <= width,
+        `clipped playback control at ${width}`,
+      );
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
   await next.click();
   await sound('1.mp3');
   await page.waitForFunction(() =>
@@ -129,6 +186,12 @@ try {
   console.log('PASS fallback in a lazy Oxy account panel');
   await listenerLayout(browser);
   await authenticated(browser);
+  await startup(browser, listener, false);
+  await startup(browser, studio, false);
+  await startup(browser, listener, true);
+  console.log(
+    'PASS analytics failures do not interrupt launch and a missing entry still triggers recovery',
+  );
 } finally {
   await browser.close();
 }

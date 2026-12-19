@@ -203,6 +203,7 @@ export async function listenerLayout(browser) {
       const search = page.locator('input:visible').first();
       await search.fill('Solstice');
       await search.press('Enter');
+      await page.waitForURL(`${listener}/search?q=Solstice`);
       await page.getByText('Albums', { exact: true }).first().waitFor();
       await playing();
       await page.getByRole('button', { name: 'Pause', exact: true }).first().click();
@@ -211,6 +212,23 @@ export async function listenerLayout(browser) {
       await slider.press('Home');
       await page.waitForFunction((el) => el.currentTime < 0.5, decoder);
       if (width === 390) {
+        const query = 'Buhos + A&B / canción?';
+        await search.fill(`  ${query}  `);
+        assert.equal(new URL(page.url()).searchParams.get('q'), 'Solstice');
+        await page
+          .getByRole('button', { name: 'Search', exact: true })
+          .filter({ visible: true })
+          .first()
+          .click();
+        await page.waitForURL((url) => url.searchParams.get('q') === query);
+        await page.reload();
+        await play.waitFor();
+        assert.equal(await search.inputValue(), query);
+        await page.getByRole('button', { name: 'Clear search query' }).click();
+        await page.waitForURL(`${listener}/search`);
+        await page.reload();
+        await search.waitFor();
+        assert.equal(await search.inputValue(), '');
         await search.fill('empty');
         await search.press('Enter');
         await page.getByText('No results', { exact: true }).first().waitFor();

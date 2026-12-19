@@ -23,6 +23,8 @@ bun run smoke:bloom
 bun run check:web-bundle-budget
 ```
 
+The pinned compiler ships BloomUI. The Bun patch in `toolchain/patches` lets its MiniPlayer title shrink so a long episode name cannot displace Pause or Next. Drop this patch when the upstream component fixes the issue and the narrow playback test still passes. The web build excludes the optional Cloudflare analytics script from Bloom 2.8.0's startup retry logic. Keep the failed-entry and blocked-beacon tests when upgrading.
+
 The isolated toolchain installs from its own lock. Setup generates the home copy and the subset of strings used by the clients from the listener SEO and translation sources. Commit both locale directories and HomeAbout.bloom with their sources so the signing job can build from a clean checkout. CI checks for drift. The browser suite uses synthetic accounts and intercepts requests. Keep live services out of these tests.
 
 ## Web cutover checklist
@@ -33,6 +35,6 @@ Before merging, record the last healthy deployment IDs for both projects. Review
 
 ## Native release
 
-PR CI builds both development APKs and checks signatures, package names and launchers. Generation alone is insufficient. Verify the signed upgrade, deep links, auth return, audio focus, background playback and uploads on devices before a store rollout. Start with a build only, then use an internal track. Halt rollout on a regression and ship a fixed build with a higher version code. Store distribution is independent of Pages.
+PR CI builds both development APKs and checks signatures, package names and launchers. Each successful Android job retains the verified APK and its SHA-256 checksum in a GitHub Actions artifact for seven days. Use the archive for the intended head revision. These are development packages with the `.dev` suffix and a disposable signing key. Do not install them as store upgrades. Generation alone is insufficient. Verify the signed upgrade, deep links, auth return, audio focus, background playback and uploads on devices before a store rollout. Start with a build only, then use an internal track. Halt rollout on a regression and ship a fixed build with a higher version code. Store distribution is independent of Pages.
 
 The pinned OxyCore host supports Android and web. There is no supported iOS build in this tree. Existing App Store installations are unchanged. An iOS replacement needs a compatible host, signing and device verification.

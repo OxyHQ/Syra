@@ -1,3 +1,4 @@
+import Routes
 import SyraKit
 
 struct SearchScreen: View {
@@ -10,6 +11,17 @@ struct SearchScreen: View {
 
   @State private var retry = 0
 
+  /// Keep the committed search in the route, never the unsubmitted draft.
+  func submit(_ input: String) {
+    let query = input.trimmed()
+    text = query
+    if query == (q ?? "") {
+      if failed { retry += 1 }
+      return
+    }
+    replace(Route.search(q: query.isEmpty ? none : query))
+  }
+
   var body: some View {
     Page(title: String.common(.search)) {
       HStack(alignment: .center, spacing: .sm) {
@@ -18,18 +30,15 @@ struct SearchScreen: View {
           String(localized: "syra.search.placeholder", defaultValue: "Music, artists and podcasts"),
         )
         .size(.lg)
-        .onSubmit { submitted = text.trimmed() }
-        .onClearText {
-          text = ""
-          submitted = ""
-        }
+        .onSubmit { submit(text) }
+        .onClearText { submit("") }
         .flex("1")
         .shrink(.normal)
         Button(Icon(.search))
         .iconOnly()
         .style(.subtle)
         .label(String.common(.search))
-        .onPress { submitted = text.trimmed() }
+        .onPress { submit(text) }
       }
       .frame(width: .full)
       if submitted.isEmpty && !loading {

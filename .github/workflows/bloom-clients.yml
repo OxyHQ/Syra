@@ -108,3 +108,21 @@ jobs:
           grep -F "package: name='$EXPECTED_PACKAGE'" "$RUNNER_TEMP/badging.txt"
           grep '^launchable-activity:' "$RUNNER_TEMP/badging.txt"
           sha256sum "$APK"
+      - name: Stage the verified debug package
+        working-directory: bloom/${{ matrix.app }}
+        env:
+          APK: ${{ matrix.apk }}.apk
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/apk"
+          cp ".bloom/dist/android/$APK" "$RUNNER_TEMP/apk/"
+          cd "$RUNNER_TEMP/apk"
+          sha256sum "$APK" > SHA256SUMS
+      - name: Retain development APK for device testing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.apk }}-dev-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

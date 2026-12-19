@@ -56,6 +56,19 @@ test('both sites ship Android app links and Studio starts private', async () => 
 });
 
 for (const name of ['listener', 'studio']) {
+  test(`${name} refreshes cached startup assets when their contents change`, async () => {
+    const web = resolve(import.meta.dir, '..', name, '.bloom/dist/web');
+    const html =
+      name === 'listener'
+        ? (await visit('/search?q=test')).html
+        : await Bun.file(resolve(web, 'index.html')).text();
+    for (const file of ['entry.js', 'bloom.css']) {
+      const bytes = await Bun.file(resolve(web, file)).arrayBuffer();
+      const hash = new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 16);
+      expect(html).toContain(`"/${file}?v=${hash}"`);
+      expect(html).not.toContain(`"/${file}"`);
+    }
+  });
   test(`${name} ships standalone Bloom with production endpoints and retires the old worker`, async () => {
     const dir = resolve(import.meta.dir, '..', name);
     const web = resolve(dir, '.bloom/dist/web');

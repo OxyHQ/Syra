@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HEAD_MARKER, ROOT_MARKER } from '../../packages/frontend/seo/document';
@@ -10,9 +11,29 @@ const frontend = resolve(import.meta.dir, '../../packages/frontend');
 const dist = join(listener, '.bloom/dist/web');
 const html = join(dist, 'index.html');
 
+// Pages sends revalidated HTML but the public domains can cache these two
+// stable URLs for four hours. Pin both requests to the bytes of this build.
+function versionShell(dir) {
+  let html = readFileSync(join(dir, 'index.html'), 'utf8');
+  for (const file of ['entry.js', 'bloom.css']) {
+    const digest = createHash('sha256')
+      .update(readFileSync(join(dir, file)))
+      .digest('hex');
+    html = html.replaceAll(`"/${file}"`, `"/${file}?v=${digest.slice(0, 16)}"`);
+  }
+  // Bloom 2.8.0 retries the whole document on any script error before mount.
+  // The Pages analytics beacon can be blocked even when every app module loads.
+  // Exclude only that optional resource from the generated boot guard, leaving
+  // failed application scripts, thrown errors and rejected promises intact.
+  return html.replace(
+    "t&&t.tagName==='SCRIPT')||",
+    "t&&t.tagName==='SCRIPT'&&!t.src.startsWith('https://static.cloudflareinsights.com/'))||",
+  );
+}
+
 // Fail the release if the route table and metadata diverge.
 readWebRoutes();
-const original = readFileSync(html, 'utf8');
+const original = versionShell(dist);
 const social = readFileSync(join(frontend, 'seo/social.html'), 'utf8')
   .match(/<meta (?:property="og:image|name="twitter:image)[^>]*>/g)
   ?.join('\n');
@@ -58,13 +79,13 @@ for (const file of ['.well-known', '_routes.json', '_headers', 'sw.js']) {
   });
 }
 const studioPage = join(studio, 'index.html');
-const source = readFileSync(studioPage, 'utf8');
-if (!source.includes('name="robots"')) {
-  writeFileSync(
-    studioPage,
-    source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
-  );
-}
+const source = versionShell(studio);
+writeFileSync(
+  studioPage,
+  source.includes('name="robots"')
+    ? source
+    : source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
+);
 
 checkWebBudget('listener', dist);
 checkWebBudget('studio', studio);

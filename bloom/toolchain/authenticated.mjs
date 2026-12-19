@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { listener, studio, track, podcast, harness, waveform } from './fixtures.mjs';
 
-export function returningDevice() {
+export function returningDevice(now = Date.now()) {
   const user = { id: 'fixture', username: 'listener', name: { displayName: 'Listener' } };
   const claims = Buffer.from(
-    JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 }),
+    JSON.stringify({ sub: user.id, exp: Math.floor(now / 1000) + 3600 }),
   ).toString('base64url');
   const nonce = ['offline', claims, crypto.randomUUID()].join('.');
-  const expiresAt = new Date(Date.now() + 3600000).toISOString();
+  const expiresAt = new Date(now + 3600000).toISOString();
   const storageState = {
     cookies: [],
     origins: [listener, studio].map((origin) => ({
@@ -33,6 +33,16 @@ export function returningDevice() {
 // These short-lived fixture values exist only in the intercepted browser context.
 export async function authenticated(browser) {
   const { user, storageState, nonce, expiresAt } = returningDevice();
+  // Only the listener starts with an expired access token. Its synthetic
+  // device credential must restore the session before the first private read.
+  const stale = returningDevice(Date.now() - 7200000);
+  const stored = storageState.origins.find((item) => item.origin === listener).localStorage;
+  stored.find((item) => item.name === 'oxy.auth.token.v1').value = JSON.stringify({
+    accessToken: stale.nonce,
+    expiresAt: stale.expiresAt,
+  });
+  let renewals = 0;
+  const rotated = crypto.randomUUID();
   const episode = {
     id: 'episode',
     title: 'First episode',
@@ -106,6 +116,31 @@ export async function authenticated(browser) {
               },
             },
           };
+        if (path === '/session/device/token') {
+          assert.equal(method, 'POST');
+          assert.equal(req.postDataJSON().deviceId, 'offline');
+          if (renewals === 1) {
+            assert.ok(
+              req.postDataJSON().deviceSecret === rotated,
+              'use the rotated fixture on reload',
+            );
+          }
+          renewals++;
+          return {
+            json: {
+              data: {
+                accessToken: nonce,
+                expiresAt,
+                nextDeviceSecret: renewals === 1 ? rotated : crypto.randomUUID(),
+                state: {
+                  deviceId: 'offline',
+                  activeAccountId: user.id,
+                  accounts: [{ accountId: user.id, sessionId: 'local' }],
+                },
+              },
+            },
+          };
+        }
         if (path === '/session/device/signout') {
           assert.equal(method, 'POST');
           assert.ok(headers.authorization === `Bearer ${nonce}`);
@@ -422,8 +457,14 @@ export async function authenticated(browser) {
     await page.goto(`${listener}/track/song`);
     await button('Save to your library').click();
     await button('Remove from your library').waitFor();
+    assert.equal(renewals, 1, 'restore the expired listener session');
+    // Oxy confirms even a warm returning session in the background on every boot.
+    const verify = page.waitForRequest('https://api.oxy.so/session/device/token');
     await page.reload();
+    await verify;
     await button('Remove from your library').waitFor();
+    assert.equal(renewals, 2);
+    console.log('PASS expired session renewal and device rotation on reload');
     failWrite = true;
     await button('Remove from your library').click();
     await visible('Could not update your library.');
