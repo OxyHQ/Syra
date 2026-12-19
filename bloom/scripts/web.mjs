@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HEAD_MARKER, ROOT_MARKER } from '../../packages/frontend/seo/document';
@@ -10,9 +11,22 @@ const frontend = resolve(import.meta.dir, '../../packages/frontend');
 const dist = join(listener, '.bloom/dist/web');
 const html = join(dist, 'index.html');
 
+// Pages sends revalidated HTML but the public domains can cache these two
+// stable URLs for four hours. Pin both requests to the bytes of this build.
+function versionShell(dir) {
+  let html = readFileSync(join(dir, 'index.html'), 'utf8');
+  for (const file of ['entry.js', 'bloom.css']) {
+    const digest = createHash('sha256')
+      .update(readFileSync(join(dir, file)))
+      .digest('hex');
+    html = html.replaceAll(`"/${file}"`, `"/${file}?v=${digest.slice(0, 16)}"`);
+  }
+  return html;
+}
+
 // Fail the release if the route table and metadata diverge.
 readWebRoutes();
-const original = readFileSync(html, 'utf8');
+const original = versionShell(dist);
 const social = readFileSync(join(frontend, 'seo/social.html'), 'utf8')
   .match(/<meta (?:property="og:image|name="twitter:image)[^>]*>/g)
   ?.join('\n');
@@ -58,13 +72,13 @@ for (const file of ['.well-known', '_routes.json', '_headers', 'sw.js']) {
   });
 }
 const studioPage = join(studio, 'index.html');
-const source = readFileSync(studioPage, 'utf8');
-if (!source.includes('name="robots"')) {
-  writeFileSync(
-    studioPage,
-    source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
-  );
-}
+const source = versionShell(studio);
+writeFileSync(
+  studioPage,
+  source.includes('name="robots"')
+    ? source
+    : source.replace('</head>', '<meta name="robots" content="noindex"></head>'),
+);
 
 checkWebBudget('listener', dist);
 checkWebBudget('studio', studio);
