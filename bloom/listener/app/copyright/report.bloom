@@ -1,0 +1,79 @@
+import SyraKit
+
+struct ReportScreen: View {
+  let trackId: String?
+  @State private var query = ""
+  @State private var selected = ""
+  @State private var reason = ""
+  @State private var tracks: [Media] = []
+  @State private var status = ""
+  @State private var busy = false
+
+  func search() async {
+    busy = true
+    defer { busy = false }
+    do {
+      let response = try await HTTPClient(baseURL: syra.base).get(
+        "tracks/search",
+        as: JSONValue.self,
+        query: ["q": query.trimmed()],
+      )
+      tracks = collection(response, kind: .track, api: syra.base)
+    } catch {
+      status = String(
+        localized: "syra.copyright.searchError",
+        defaultValue: "Could not search tracks.",
+      )
+    }
+  }
+
+  func send() async {
+    guard !busy, validKey(selected), !reason.trimmed().isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      _ = try await HTTPClient(baseURL: syra.base).send(
+        .post,
+        "copyright/report",
+        json: jsonObject(
+          ["trackId": String.encode(selected), "reason": String.encode(reason.trimmed())],
+        ),
+      )
+      status = String(localized: "syra.copyright.submitted", defaultValue: "Report received.")
+      reason = ""
+    } catch {
+      status = String(
+        localized: "syra.copyright.submitError",
+        defaultValue: "Could not send your report.",
+      )
+    }
+  }
+
+  var body: some View {
+    Page(
+      title: String(
+        localized: "syra.copyright.title",
+        defaultValue: "Report copyright infringement",
+      ),
+    ) {
+      TextField(
+        $query,
+        String(localized: "syra.copyright.searchPlaceholder", defaultValue: "Find a track"),
+      )
+      Button(String.common(.search))
+      .disabled(busy || query.trimmed().isEmpty)
+      .onPress { task { await search() } }
+      ForEach(tracks) {
+        item in
+        Button("\(item.title) · \(item.byline)").style(.plain).onPress { selected = item.id }
+      }
+      if !selected.isEmpty { Text("Selected track: \(selected)") }
+      TextField($reason, "Describe the infringement")
+      Button(String(localized: "syra.copyright.submit", defaultValue: "Submit report"))
+      .disabled(busy || selected.isEmpty || reason.trimmed().isEmpty)
+      .onPress { task { await send() } }
+      Text(status).liveRegion(.polite)
+    }
+    .task(id: trackId ?? "") { selected = trackId ?? "" }
+  }
+}

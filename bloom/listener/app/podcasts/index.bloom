@@ -1,0 +1,9 @@
+import SyraKit
+
+struct PodcastsScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts")) {
+      Shelf(title: "Discover shows", path: "podcasts", kind: .podcast)
+    }
+  }
+}

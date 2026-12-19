@@ -1,0 +1,9 @@
+import SyraKit
+
+struct RegisterScreen: View {
+  var body: some View {
+    CreatorPage(title: "Become an artist") {
+      CreatorForm(path: "artists/register", action: "Register", kind: "artist")
+    }
+  }
+}

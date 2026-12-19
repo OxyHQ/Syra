@@ -1,30 +1,19 @@
-/**
- * @jest-environment node
- *
- * syra.fm is a single-page app, so what crawlers get is decided by the Pages
- * worker (`seo/worker.ts`) over Expo Router's route manifest. These cases run it
- * against the real `app/` directory and the real `public/` shell.
- */
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Script } from 'node:vm';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { readWebRoutes } from '../scripts/web-routes';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
 import { HOME_ABOUT } from '../seo/home';
-import { HomeLanding } from '../seo/HomeLanding';
+import { homeHtml as renderHome } from '../seo/document';
 import { PAGES, sitemapPages } from '../seo/pages';
 import { renderRobots } from '../seo/robots';
 import { canonicalUrl } from '../seo/site';
 import { createWorker, type WorkerEnv } from '../seo/worker';
 
 const root = resolve(__dirname, '..');
-const { readWebRoutes } = require('../scripts/web-routes') as {
-  readWebRoutes: (appDirectory: string) => { pattern: string; regex: string }[];
-};
-const routes = readWebRoutes(join(root, 'app'));
-const shell = readFileSync(join(root, 'public', 'index.html'), 'utf8');
-const homeHtml = renderToStaticMarkup(createElement(HomeLanding));
+const routes = readWebRoutes();
+const shell = `<html><head><title>Syra</title>${HEAD_MARKER}</head><body><div data-bloom-origin-frame>${ROOT_MARKER}</div><div id="root"></div></body></html>`;
+const homeHtml = renderHome();
 const worker = createWorker(routes, homeHtml);
 
 const FILES: Record<string, string> = {
@@ -56,7 +45,7 @@ const get = async (path: string, method = 'GET') => {
 const canonicalOf = (html: string) => html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
 
 describe('web routes', () => {
-  it('describes exactly the routes Expo Router derives from app/', () => {
+  it('describes exactly the routes Bloom derives from app/', () => {
     expect(routes.map((route) => route.pattern).sort()).toEqual(Object.keys(PAGES).sort());
   });
 
@@ -86,7 +75,6 @@ describe('web routes', () => {
     '/settings',
     '/copyright/report',
     '/?code=abc&state=def',
-    '/_sitemap',
   ])('answers %s with 200 HTML', async (path) => {
     const { status, response, body } = await get(path);
     expect(status).toBe(200);
@@ -110,6 +98,12 @@ describe('web routes', () => {
     expect(body).toContain('<meta name="robots" content="noindex" />');
     expect(body).toContain('<div id="root"></div>');
     expect(body).not.toContain('rel="canonical"');
+  });
+
+  it('preserves the former sitemap link', async () => {
+    const { status, response } = await get('/_sitemap');
+    expect(status).toBe(308);
+    expect(response.headers.get('location')).toBe('https://syra.fm/sitemap.xml');
   });
 
   it('serves files as they are', async () => {
@@ -198,109 +192,35 @@ describe('served head', () => {
 
   it('gives X the same title and description as the page', async () => {
     const { body } = await get('/live');
-    expect(body).toContain('<meta name="twitter:title" content="Live - Syra" data-rh="true" />');
+    expect(body).toContain('<meta name="twitter:title" content="Live - Syra" />');
     expect(body.match(/<meta name="twitter:description"/g)).toHaveLength(1);
   });
 
   it('serves the complete public home even on an OAuth return', async () => {
     const { body } = await get('/?code=abc');
-    expect(body).toContain(`<div id="root">${homeHtml}</div>`);
+    expect(body).toContain(`<div data-bloom-origin-frame>${homeHtml}</div>`);
   });
 });
 
-describe('first paint', () => {
-  it.each(sitemapPages())(
-    'guards %s before its body, with readable HTML by default',
-    async (path) => {
-      const { body } = await get(path);
-      const head = body.split('</head>')[0];
-      expect(head).toContain('<script id="syra-boot">');
-      expect(head).toMatch(/#root > #syra-intro\s*\{[^}]*display: flex/);
-      expect(head).toMatch(/html\[data-syra-boot\] #root > #syra-intro\s*\{\s*display: none/);
-      expect(head).not.toMatch(/<html[^>]*data-syra-boot/);
-      expect(body).toContain('<div id="root"><div id="syra-intro">');
-      expect(body).toContain('<nav');
-    },
-  );
-
-  // Execute the very script the worker sends, with downloads and the first
-  // React commit controlled independently.
-  function boot() {
-    const attributes = new Set<string>();
-    const listeners = new Map<string, (event?: unknown) => void>();
-    const timer = jest.fn();
-    class ScriptElement {
-      defer = true;
-      constructor(public src: string) {}
-    }
-    const document = {
-      documentElement: {
-        setAttribute: (name: string) => attributes.add(name),
-        removeAttribute: (name: string) => attributes.delete(name),
-      },
-      addEventListener: listeners.set.bind(listeners),
-      removeEventListener: listeners.delete.bind(listeners),
-      getElementById: jest.fn().mockReturnValue({}),
-    };
-    const code = shell.match(/<script id="syra-boot">([\s\S]+?)<\/script>/)?.[1];
-    if (!code) throw new Error('Missing web boot script');
-    new Script(code).runInNewContext({
-      document,
-      HTMLScriptElement: ScriptElement,
-      setTimeout: timer,
-    });
-    return {
-      guarded: () => attributes.has('data-syra-boot'),
-      failed: (src: string) => listeners.get('error')?.({ target: new ScriptElement(src) }),
-      loaded: () => listeners.get('DOMContentLoaded')?.(),
-      committed: () => document.getElementById.mockReturnValue(null),
-      timer,
-    };
-  }
-
-  it('keeps the text out of a slow download and a successful app startup', () => {
-    const page = boot();
-    page.failed('/oxy-sw-register.js');
-    expect(page.guarded()).toBe(true);
-    expect(page.timer).not.toHaveBeenCalled();
-    page.committed();
-    page.loaded();
-    expect(page.guarded()).toBe(false);
-    expect(page.timer).not.toHaveBeenCalled();
-  });
-
-  it('restores the static document when an Expo bundle fails', () => {
-    const page = boot();
-    page.failed('/_expo/static/js/web/entry-hash.js');
-    expect(page.guarded()).toBe(false);
-  });
-
-  it('recovers when scripts finish but the app fails to mount', () => {
-    const page = boot();
-    page.loaded();
-    expect(page.guarded()).toBe(true);
-    expect(page.timer).toHaveBeenCalledTimes(1);
-    page.timer.mock.calls[0][0]();
-    expect(page.guarded()).toBe(false);
-  });
-});
-
-/** The words a crawler reads inside `#root`. */
+/** Bloom mounts separately from the server-rendered frame. */
 const introText = (html: string) =>
-  (html.match(/<div id="root"><div[^>]*>([\s\S]*)<\/div><\/div>/)?.[1] ?? '')
+  (html.match(/<div data-bloom-origin-frame><div[^>]*>([\s\S]*)<\/div><\/div>/)?.[1] ?? '')
     .replace(/<[^>]*>/g, ' ')
     .trim();
 
 describe('served text', () => {
-  it.each(sitemapPages())('puts the %s heading and copy inside #root', async (path, landing) => {
-    const { body } = await get(path);
-    expect(body.match(/<h1/g)).toHaveLength(1);
-    const text = introText(body);
-    expect(text).toContain(landing.heading);
-    expect(text.split(/\s+/).length).toBeGreaterThan(20);
-    expect(body).toContain('id="syra-intro"');
-    expect(body).not.toContain('content="noindex"');
-  });
+  it.each(sitemapPages())(
+    'puts the %s heading and copy in the origin frame',
+    async (path, landing) => {
+      const { body } = await get(path);
+      expect(body.match(/<h1/g)).toHaveLength(1);
+      const text = introText(body);
+      expect(text).toContain(landing.heading);
+      expect(text.split(/\s+/).length).toBeGreaterThan(20);
+      expect(body).toContain('id="syra-intro"');
+      expect(body).not.toContain('content="noindex"');
+    },
+  );
 
   it('titles and heads the home page with the brand and what it is', async () => {
     const { body } = await get('/');

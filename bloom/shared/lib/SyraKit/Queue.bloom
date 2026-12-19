@@ -1,0 +1,66 @@
+/// An occurrence is identified by its position. A catalog song and a locker
+/// upload may share an id, and even identical songs may occur more than once.
+public struct SavedQueue {
+  public let items: [Media]
+  public let current: Int
+  public let context: JSONValue?
+
+  public static func empty() -> SavedQueue { SavedQueue(items: [], current: -1, context: none) }
+
+  public func at(_ position: Int) -> SavedQueue {
+    SavedQueue(items: items, current: position, context: context)
+  }
+
+  public func edit(_ from: Int, destination: Int?) -> SavedQueue? {
+    guard from >= 0 && from < items.count else { return none }
+    var next = items
+    var active = current
+    let moving = next.remove(at: from)
+    if let to = destination {
+      guard to >= 0 && to < items.count && to != from else { return none }
+      next.insert(moving, at: to)
+      if active == from {
+        active = to
+      } else if from < active && to >= active {
+        active -= 1
+      } else if from > active && to <= active {
+        active += 1
+      }
+    } else {
+      guard from != active else { return none }
+      if from < active { active -= 1 }
+    }
+    return SavedQueue(items: next, current: active, context: context)
+  }
+
+  public func replacement() -> JSONValue {
+    let refs = Array.encode(
+      items,
+      {
+        item in
+        jsonObject(["kind": String.encode(item.kind.rawValue), "id": String.encode(item.id)])
+      },
+    )
+    var fields = ["refs": refs, "current": Int.encode(max(0, current))]
+    if let source = context, source.object != none { fields["context"] = source }
+    return jsonObject(fields)
+  }
+}
+
+/// Refuse to replace a partial queue. Dropping one removed track would shift
+/// the active occurrence and could overwrite unrelated entries on the server.
+public func savedQueue(_ document: JSONValue, api: URL) -> SavedQueue? {
+  let data = payload(document)
+  let queue = data["queue"] ?? data
+  guard let rows = queue["tracks"]?.array, let current = queue["current"]?.int, current >= -1 &&
+    current < rows.count else { return none }
+  var items: [Media] = []
+  for row in rows {
+    let tag = row["kind"]?.string ?? "track"
+    guard tag == "track" || tag == "upload", let entry = media(row, as: .track, api: api) else {
+      return none
+    }
+    items.append(entry)
+  }
+  return SavedQueue(items: items, current: current, context: queue["context"])
+}

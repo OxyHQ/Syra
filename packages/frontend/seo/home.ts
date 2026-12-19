@@ -1,6 +1,6 @@
 /**
  * What syra.fm's home page says about Syra: the served HTML (`seo/worker.ts`)
- * and the web app (`components/HomeAbout.tsx`) render the same text, so a
+ * and the web app (`bloom/listener/HomeAbout.bloom`) render the same text, so a
  * visitor and a crawler read one page. Kept free of imports: the app bundles it,
  * in a chunk of its own.
  *

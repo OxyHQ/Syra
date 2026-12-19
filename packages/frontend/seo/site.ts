@@ -1,5 +1,5 @@
 /**
- * syra.fm's public identity, for both the app (`components/SEO.tsx`) and the
+ * syra.fm's public identity, for both the app (`bloom/listener/HomeAbout.bloom`) and the
  * served HTML (`seo/worker.ts`). Kept free of other imports: the app bundles it.
  */
 export const SITE_ORIGIN = 'https://syra.fm';

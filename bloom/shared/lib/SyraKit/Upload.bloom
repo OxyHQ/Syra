@@ -1,0 +1,246 @@
+public func commaList(_ text: String) -> JSONValue? {
+  let values = text.components(separatedBy: ",").map { $0.trimmed() }.filter { !$0.isEmpty }
+  return values.isEmpty ? none : Array.encode(values, { String.encode($0) })
+}
+
+/// Capture the scoped client before opening the system picker. Cancellation
+/// leaves a previously selected cover intact.
+@MainActor
+public func chooseArtwork(_ session: SyraSession) async throws -> String? {
+  let client = session.client()
+  let files = try await DocumentPicker.pick([.image])
+  guard let file = files.first else { return none }
+  defer { file.release() }
+  let response = try await client.upload(
+    .post,
+    "images/upload",
+    file: file.url,
+    name: file.name,
+    field: "image",
+    mimeType: file.mimeType ?? "image/jpeg",
+  )
+  return payload(try response.json())["id"]?.string ?? ""
+}
+
+public struct AudioUpload: View {
+  let session: SyraSession
+  let purpose: String
+  var show: String = ""
+  var artistId: String = ""
+  var albums: [Media] = []
+  @State private var albumId = ""
+  @State private var coverId = ""
+  @State private var genres = ""
+  @State private var title = ""
+  @State private var notes = ""
+  @State private var episodeType = "full"
+  @State private var season = ""
+  @State private var number = ""
+  @State private var explicit = false
+  @State private var generated = false
+
+  func positiveNumber(_ raw: String) -> Int? {
+    let text = raw.trimmed()
+    guard let value = Int(text), value > 0, value <= 2147483647, String(value) == text else {
+      return none
+    }
+    return value
+  }
+  @State private var selected: PickedDocument? = none
+  @State private var status = ""
+  @State private var busy = false
+
+  func artwork() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      if let id = try await chooseArtwork(session) {
+        guard validKey(id) else {
+          status = "Cover upload failed."
+          return
+        }
+        coverId = id
+        status = ""
+      }
+    } catch { status = "Cover upload failed." }
+  }
+
+  func choose() async {
+    do {
+      let picked = try await DocumentPicker.pick([.audio])
+      if let file = picked.first {
+        selected?.release()
+        selected = file
+        status = ""
+      }
+    } catch { status = "Could not open the file picker." }
+  }
+
+  func upload() async {
+    guard !busy, let file = selected, let size = file.size, size
+      > 0, let mime = file.mimeType, mime.hasPrefix("audio/") else {
+      status = "Choose an audio file with a known size and format."
+      return
+    }
+    let name = title.trimmed()
+    if name.isEmpty {
+      status = "Enter a title."
+      return
+    }
+    busy = true
+    defer { busy = false }
+    let client = session.client().timeout(.minutes(10.0))
+    var fields: [String: JSONValue] = [
+      "title": String.encode(name),
+      "fileName": String.encode(file.name),
+    ]
+    let path: String
+    do {
+      if purpose == "track" {
+        let artist = payload(try await client.get("artists/me", as: JSONValue.self))
+        guard let id = artist["id"]?.string, id == artistId, validKey(
+          id,
+        ), artist["uploadsDisabled"]?.bool != true else {
+          status = "This artist cannot upload music."
+          return
+        }
+        fields["artistId"] = String.encode(id)
+        if !albumId.isEmpty { fields["albumId"] = String.encode(albumId) }
+        if !coverId.isEmpty { fields["coverArt"] = String.encode(coverId) }
+        if let list = commaList(genres) { fields["genre"] = list }
+        fields["isExplicit"] = Bool.encode(explicit)
+        path = "tracks/upload"
+      } else if purpose == "episode" && validKey(show) {
+        if !season.trimmed().isEmpty {
+          guard let value = positiveNumber(season) else {
+            status = "Enter a positive whole season number."
+            return
+          }
+          fields["season"] = Int.encode(value)
+        }
+        if !number.trimmed().isEmpty {
+          guard let value = positiveNumber(number) else {
+            status = "Enter a positive whole episode number."
+            return
+          }
+          fields["episodeNumber"] = Int.encode(value)
+        }
+        fields["episodeType"] = String.encode(episodeType)
+        fields["explicit"] = Bool.encode(explicit)
+        fields["aiGenerated"] = Bool.encode(generated)
+        if !notes.trimmed().isEmpty { fields["description"] = String.encode(notes.trimmed()) }
+        path = "podcasts/\(show)/episodes"
+      } else if purpose == "locker" {
+        fields["destination"] = String.encode("private")
+        path = "uploads"
+      } else {
+        status = "Choose a destination."
+        return
+      }
+      status = "Preparing upload…"
+      let response = try await client.send(
+        .post,
+        "audio-uploads",
+        json: jsonObject(
+          [
+            "purpose": String.encode(purpose),
+            "mimeType": String.encode(mime),
+            "sizeBytes": Int.encode(size),
+          ],
+        ),
+      )
+      let target = payload(try response.json())
+      guard target["method"]?.string == "PUT", let url = target["url"]?.string, URL.parse(
+        url,
+      )?.scheme ==
+        "https", let uploadId = target["uploadId"]?.string, (target["maxBytes"]?.int ?? 0) >=
+        size, target["headers"]?["Content-Type"]?.string == mime else {
+        status = "Invalid upload target."
+        return
+      }
+      status = String(localized: "syra.uploads.uploading", defaultValue: "Uploading…")
+      guard try await sendAudio(file, target, size: size) else {
+        status = "Storage refused this upload."
+        return
+      }
+      fields["uploadId"] = String.encode(uploadId)
+      status = String(localized: "syra.state.processing", defaultValue: "Processing...")
+      let completed = try await client.send(.post, path, json: jsonObject(fields))
+      let outcome = payload(try completed.json())
+      status = outcome["outcome"]?.string == "blocked" ? "This upload was blocked." : String(
+        localized: "syra.uploads.toasts.oneDone",
+        defaultValue: "Upload finished.",
+      )
+      selected = none
+      file.release()
+      title = ""
+      albumId = ""
+      coverId = ""
+      genres = ""
+      notes = ""
+      episodeType = "full"
+      season = ""
+      number = ""
+      explicit = false
+      generated = false
+    } catch { status = "Upload failed. Check your library before trying again." }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      TextField($title, String(localized: "syra.common.title", defaultValue: "Title"))
+      .disabled(busy)
+      if purpose == "track" {
+        if !albums.isEmpty {
+          Text("Album").font(.headline)
+          Button("No album")
+          .style(.subtle)
+          .disabled(busy || albumId.isEmpty)
+          .onPress { albumId = "" }
+          ForEach(albums) {
+            album in
+            Button(albumId == album.id ? "✓ \(album.title)" : album.title)
+            .style(.subtle)
+            .disabled(busy || albumId == album.id)
+            .onPress { albumId = album.id }
+          }
+        }
+        TextField($genres, "Genres separated by commas").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
+        .style(.subtle)
+        .disabled(busy)
+        .onPress { task { await artwork() } }
+        if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
+      }
+      if purpose == "episode" {
+        TextField($notes, "Description").disabled(busy)
+        TextField($season, "Season").disabled(busy)
+        TextField($number, "Episode number").disabled(busy)
+        Text("Episode type").font(.headline)
+        ForEach(["full", "bonus", "trailer"]) {
+          option in
+          Button(episodeType == option ? "✓ \(option)" : option)
+          .style(.subtle)
+          .disabled(busy || episodeType == option)
+          .onPress { episodeType = option }
+        }
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Toggle($generated).label("AI-generated content").disabled(busy)
+      }
+      Button(
+        selected?.name ??
+          String(localized: "syra.uploads.pick", defaultValue: "Choose audio files"),
+      )
+      .style(.subtle)
+      .disabled(busy)
+      .onPress { task { await choose() } }
+      Button(String(localized: "syra.uploads.submit", count: 1, defaultValue: "Upload 1 file"))
+      .disabled(busy || selected == none || title.trimmed().isEmpty)
+      .onPress { task { await upload() } }
+      if !status.isEmpty { Text(status).liveRegion(.polite) }
+    }
+    .onDisappear { if !busy { selected?.release() } }
+  }
+}

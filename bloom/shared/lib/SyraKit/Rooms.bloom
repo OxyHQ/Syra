@@ -1,0 +1,101 @@
+import OxyHost
+
+public struct Rooms: View {
+  let session: SyraSession
+  var onJoin: () -> Void = {}
+  @State private var rooms: [Media] = []
+  @State private var title = ""
+  @State private var message = ""
+  @State private var busy = false
+
+  func refresh() async {
+    busy = true
+    defer { busy = false }
+    do {
+      let body = try await session
+        .client()
+        .get("rooms", as: JSONValue.self, query: ["status": "live"])
+      let next = collection(body, kind: .room, api: session.base)
+      rooms = next
+      message = next.isEmpty ? "No live rooms" : ""
+    } catch { message = "Could not load rooms." }
+  }
+
+  func join(_ room: Media) {
+    guard session.account.isSignedIn else {
+      session.account.openSignIn()
+      return
+    }
+    onJoin()
+    LiveSession.shared.join(room, session: session)
+  }
+
+  func create() async {
+    if busy || title.trimmed().isEmpty { return }
+    busy = true
+    defer { busy = false }
+    let account = AccountScope.shared.key
+    let client = session.client()
+    message = "Creating room"
+    do {
+      let reply = try await client.send(
+        .post,
+        "rooms",
+        json: jsonObject(
+          [
+            "title": String.encode(title.trimmed()),
+            "type": String.encode("talk"),
+            "ownerType": String.encode("profile"),
+            "speakerPermission": String.encode("invited"),
+            "recordingEnabled": Bool.encode(false),
+          ],
+        ),
+      )
+      let data = payload(try reply.json())
+      guard let room = media(data["room"] ?? data, as: .room, api: session.base), account ==
+        AccountScope.shared.key else {
+        message = "Check your rooms before retrying."
+        return
+      }
+      _ = try await client.send(.post, "rooms/\(room.id)/start")
+      if account == AccountScope.shared.key {
+        title = ""
+        message = ""
+        join(room)
+        await refresh()
+      }
+    } catch { message = "Could not confirm creation. Check your rooms before retrying." }
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      if session.account.isSignedIn {
+        TextField($title, "Room title").maxLength(100)
+        Button("Go live")
+        .disabled(busy || title.trimmed().isEmpty)
+        .onPress { task { await create() } }
+      } else {
+        Button("Sign in to go live").onPress { session.account.openSignIn() }
+      }
+      if LiveSession.shared.role == "host" && !LiveSession.shared.speakers.isEmpty {
+        Text("Speakers").font(.headline)
+        ForEach(LiveSession.shared.speakers) { id in
+          Text(id)
+          Button("Move to audience")
+          .style(.subtle)
+          .label("Move \(id) to audience")
+          .onPress { LiveSession.shared.demote(id) }
+        }
+      }
+      Button("Refresh").style(.subtle).disabled(busy).onPress { task { await refresh() } }
+      if busy { ProgressView().label(String.common(.loading)) }
+      if !message.isEmpty { Text(message).liveRegion(.polite) }
+      ForEach(rooms) {
+        room in
+        Card { MediaLabel(item: room) }.label("Join \(room.title)").onPress { join(room) }
+      }
+    }
+    .frame(width: .full)
+    .task { await refresh() }
+  }
+}

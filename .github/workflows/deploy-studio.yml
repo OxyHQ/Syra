@@ -6,80 +6,58 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/deploy-studio.yml'
+      - 'bloom/**'
+      - 'packages/frontend/**'
       - 'packages/studio/**'
       - 'packages/shared-types/**'
-      # Bundled `workspace:*` dependency — same reason as
-      # `deploy-frontends.yml`, where omitting it meant an SDK-only fix did not
-      # deploy and had to be dispatched by hand.
+      - 'packages/contracts/**'
       - 'packages/sdk/**'
+      - 'performance-budgets.json'
+      - 'bunfig.toml'
       - 'package.json'
       - 'bun.lock'
 
-# Builds and uploads with a Cloudflare token from secrets; the repository
-# token only needs to read the checkout.
 permissions:
   contents: read
 
-# One Pages upload at a time, never cancelled half-way. A newer pending run
-# replaces an older pending one, which is safe: it builds a newer main.
 concurrency:
   group: deploy-syra-studio
   cancel-in-progress: false
 
 jobs:
   deploy-studio:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # The build step alone is bounded at 60 minutes; this bounds install, the
-    # gates and the upload around it.
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          # The one pin is package.json's `packageManager`; check:bun-pin holds
-          # the backend image's literal oven/bun tag to it.
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: Build shared types
-        run: bun run build:shared-types
-      # Gates run before the build so a failure is reported in seconds rather than after
-      # a 60-minute bundle. Both depend on shared-types being built above.
-      # NOTE: the studio runner is jest (`jest --watchAll=false`), NOT `bun test` —
-      # the two are not interchangeable and running the wrong one reports false failures.
-      - name: Test studio
-        run: cd packages/studio && bun run test
-      - name: Typecheck studio
-        run: cd packages/studio && bun run typecheck
-      - name: Build studio
-        run: bun run build:studio
-        timeout-minutes: 60
+      - name: Verify the production Oxy identity against the existing public variable
         env:
-          NODE_OPTIONS: '--max-old-space-size=4096'
-          NODE_ENV: production
-          # Same Oxy application as the main app — studio is a surface of Syra,
-          # not a separate client. `config.ts` falls back to the development id
-          # when unset, so a local build works unconfigured; without this the
-          # production bundle would silently ship the dev client. A repo
-          # VARIABLE, not a secret: the id ships inside the bundle, so it is
-          # public by construction and a secret would only hide it from the UI.
-          EXPO_PUBLIC_OXY_CLIENT_ID: ${{ vars.EXPO_PUBLIC_OXY_CLIENT_ID }}
-      # DEPLOYED WITH `bunx wrangler@4`, NOT `cloudflare/wrangler-action`, which
-      # is forbidden fleet-wide (~/Oxy/docs/infra-and-deploys.md). The action
-      # installs its own wrangler mid-deploy, and that install fails
-      # intermittently and publishes nothing:
-      #
-      #     bun i wrangler@3.114.0
-      #     error: Fail extracting tarball for "wrangler"
-      #
-      # Reading the declared version into the action (the step that used to sit
-      # here) narrowed the drift but not the install itself. Pinned to a major so
-      # the deploy path cannot change with no diff to show for it; wrangler reads
-      # its credentials from the environment, hence `env:`.
+          SYRA_OXY_CLIENT_ID: ${{ vars.SYRA_OXY_CLIENT_ID || vars.EXPO_PUBLIC_OXY_CLIENT_ID }}
+        run: bun bloom/scripts/check-clients.mjs
+      - run: bun run --cwd packages/studio test
+      - run: bun run --cwd packages/studio typecheck
+      - run: bun run --cwd packages/frontend check-i18n
+      - run: bun run test:bloom
+      - run: bun run build:bloom
+      - name: Install Chromium from the pinned Bloom toolchain
+        run: bun bloom/toolchain/node_modules/playwright-core/cli.js install --only-shell chromium
+      - run: bun run smoke:bloom
+      - name: Refuse a stale build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - name: Deploy to Cloudflare Pages
-        run: bunx wrangler@4 pages deploy packages/studio/dist --project-name=syra-studio --branch=main
+        run: bunx wrangler@4 pages deploy bloom/studio/.bloom/dist/web --project-name=syra-studio --branch=main --commit-hash="$GITHUB_SHA"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

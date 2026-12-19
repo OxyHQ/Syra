@@ -1,0 +1,100 @@
+import OxyHost
+import Routes
+import SyraKit
+
+/// Keep personalized data out of the next account's feed. Each rail can be
+/// retried independently and public recommendations are available to guests.
+struct Recommendations: View {
+  @State private var tracks: [Media] = []
+  @State private var covers: [Media] = []
+  @State private var busy = true
+  @State private var failed = false
+
+  func load() async {
+    busy = true
+    failed = false
+    do {
+      let reply = try await syra
+        .client()
+        .get("browse/made-for-you", as: JSONValue.self, query: ["limit": "8"])
+      let artists = collection(reply, kind: .artist, api: syra.base)
+      let playlists = collection(reply, kind: .playlist, api: syra.base)
+      let albums = collection(reply, kind: .album, api: syra.base)
+      covers = artists + playlists + albums
+      tracks = collection(reply, kind: .track, api: syra.base)
+    } catch { failed = true }
+    busy = false
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      if busy || failed || !tracks.isEmpty || !covers.isEmpty {
+        Text(String(localized: "syra.common.madeForYou", defaultValue: "Made for you"))
+        .font(.title2)
+      }
+      if busy {
+        ProgressView().label(String.common(.loading))
+      } else if failed {
+        EmptyState(
+          String(
+            localized: "syra.home.errors.homeFeed",
+            defaultValue: "Could not load your home feed",
+          ),
+        )
+        .action(Button(String.common(.retry)).onPress { task { await load() } })
+      } else {
+        if !covers.isEmpty { Covers(items: covers) }
+        if !tracks.isEmpty { TrackList(items: tracks) }
+      }
+    }
+    .frame(width: .full)
+    .task { await load() }
+  }
+}
+
+struct JumpBackIn: View {
+  func title() -> String {
+    String(localized: "syra.home.sections.jumpBackIn", defaultValue: "Jump back in")
+  }
+
+  var body: some View {
+    if syra.account.isSignedIn {
+      Shelf(title: title(), path: "library/recently-played", kind: .track, query: ["limit": "20"])
+      Shelf(
+        title: String(
+          localized: "syra.home.sections.yourPlaylists",
+          defaultValue: "Your playlists",
+        ),
+        path: "playlists",
+        kind: .playlist,
+        query: ["limit": "8"],
+      )
+      Button(String(localized: "syra.radio.label", defaultValue: "Radio"))
+      .onPress { push(href: "/radio/user") }
+    } else if syra.account.phase == OxyAccountPhase.resolving {
+      ProgressView().label(String.common(.loading))
+    } else {
+      VStack(alignment: .leading, spacing: .sm) {
+        Text(title()).font(.title2)
+        EmptyState(
+          String(
+            localized: "syra.home.signedOut.recentTitle",
+            defaultValue: "Pick up where you left off",
+          ),
+        )
+        .description(
+          String(
+            localized: "syra.home.signedOut.recentSubtitle",
+            defaultValue: "Sign in and the music you played most recently shows up here.",
+          ),
+        )
+        .action(
+          Button(String(localized: "syra.common.signIn", defaultValue: "Sign in")).onPress {
+            syra.account.openSignIn()
+          },
+        )
+      }
+      .frame(width: .full)
+    }
+  }
+}

@@ -1,0 +1,11 @@
+import SyraKit
+
+struct UploadScreen: View {
+  var body: some View {
+    Page(title: "Upload to your private locker") {
+      AccountGate(session: syra, title: "Upload audio") {
+        AudioUpload(session: syra, purpose: "locker")
+      }
+    }
+  }
+}

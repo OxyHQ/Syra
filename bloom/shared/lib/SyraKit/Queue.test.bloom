@@ -1,0 +1,29 @@
+import SyraKit
+
+test("moving or removing a repeated occurrence preserves the active song, kind and context") {
+  let api = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let doc = try JSON.parse(
+    "{\"current\":2,\"context\":{\"type\":\"album\"},\"tracks\":[{\"id\":\"a\",\"title\":\"One\",\"isAvailable\":true},{\"kind\":\"upload\",\"id\":\"a\",\"title\":\"Mine\"},{\"id\":\"a\",\"title\":\"One\",\"isAvailable\":true}]}",
+  )
+  let value = savedQueue(doc, api: api) ?? fatal("valid queue")
+  #expect(value.edit(2, destination: none) == none)
+  #expect(value.edit(1, destination: 3) == none)
+  #expect(value.edit(0, destination: none)?.current == 1)
+  #expect(value.edit(0, destination: 2)?.current == 1)
+  #expect(value.at(0).edit(2, destination: 0)?.current == 1)
+  let changed = value.edit(2, destination: 1) ?? fatal("move")
+  #expect(changed.current == 1)
+  #expect(changed.items.map { $0.kind } == [Kind.track, Kind.track, Kind.upload])
+  #expect(changed.replacement()["context"]?["type"]?.string == "album")
+  #expect(changed.replacement()["refs"]?.array?.last?["kind"]?.string == "upload")
+}
+
+test("a removed item or an invalid index cannot be silently written back") {
+  let api = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let removed = try JSON.parse(
+    "{\"current\":0,\"tracks\":[{\"id\":\"a\",\"title\":\"One\",\"isAvailable\":true,\"copyrightRemoved\":true}]}",
+  )
+  #expect(savedQueue(removed, api: api) == none)
+  #expect(savedQueue(try JSON.parse("{\"current\":1,\"tracks\":[]}"), api: api) == none)
+  #expect(savedQueue(try JSON.parse("{\"current\":-1,\"tracks\":[]}"), api: api)?.items.count == 0)
+}

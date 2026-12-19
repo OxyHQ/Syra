@@ -8,9 +8,9 @@
 import { renderDocument } from './document';
 import { NOT_FOUND_PAGE, PAGES } from './pages';
 
-/** One route of Expo Router's manifest (`scripts/web-routes.js`). */
+/** One route of Bloom's route table (`scripts/web-routes.js`). */
 export interface WebRoute {
-  /** Expo Router's path pattern, e.g. `/album/[id]`. */
+  /** Bloom's path pattern, e.g. `/album/[id]`. */
   pattern: string;
   /** The manifest's matcher for the URL path. */
   regex: string;
@@ -35,6 +35,9 @@ export function createWorker(routes: WebRoute[], homeHtml: string) {
       if (request.method !== 'GET' && request.method !== 'HEAD') return env.ASSETS.fetch(request);
 
       const { pathname } = new URL(request.url);
+      if (pathname === '/_sitemap' || pathname === '/_sitemap/') {
+        return Response.redirect(new URL('/sitemap.xml', request.url).href, 308);
+      }
       const route = matchers.find(({ regex }) => regex.test(pathname));
       if (!route) {
         const asset = await env.ASSETS.fetch(request);

@@ -1,0 +1,32 @@
+import Routes
+import SyraKit
+
+struct PodcastCredits: View {
+  let persons: [JSONValue]
+
+  func label(_ person: JSONValue) -> String {
+    let display = (person["displayName"]?.string ?? "").trimmed()
+    let name = display.isEmpty ? (person["name"]?.string ?? "").trimmed() : display
+    let role = (person["role"]?.string ?? "").trimmed()
+    return name.isEmpty || role.isEmpty ? name : "\(name) · \(role)"
+  }
+
+  var body: some View {
+    Group {
+      if !persons.isEmpty {
+        Text(String(localized: "syra.podcast.hostsAndGuests", defaultValue: "Hosts & Guests"))
+        .font(.headline)
+        ForEach(persons) {
+          person in
+          if !label(person).isEmpty {
+            if let path = creditPath(person) {
+              Button(label(person)).style(.plain).onPress { push(href: path) }
+            } else {
+              Text(label(person))
+            }
+          }
+        }
+      }
+    }
+  }
+}

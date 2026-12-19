@@ -1,0 +1,58 @@
+import Routes
+import SyraKit
+
+struct HomeScreen: View {
+  func greeting() -> String {
+    let hour = Int(Date.now.formatted(.dateTime.hour(.defaultDigitsNoAMPM), locale: "en-GB")) ?? 12
+    if hour < 12 { return String(localized: "syra.home.morning", defaultValue: "Good morning") }
+    if hour < 18 { return String(localized: "syra.home.afternoon", defaultValue: "Good afternoon") }
+    return String(localized: "syra.home.evening", defaultValue: "Good evening")
+  }
+
+  var body: some View {
+    Page(title: "Syra") {
+      Text(greeting()).font(.display4).weight(.bold)
+      HStack(spacing: .sm) {
+        Button(String(localized: "syra.search.browse", defaultValue: "Browse"))
+        .style(.subtle)
+        .onPress { push(href: "/browse") }
+        Button(String(localized: "syra.settings.title", defaultValue: "Settings"))
+        .style(.subtle)
+        .onPress { push(href: "/settings") }
+      }
+      JumpBackIn()
+      Recommendations()
+      Shelf(
+        title: String(localized: "syra.common.popularTracks", defaultValue: "Popular tracks"),
+        path: "browse/popular/tracks",
+        kind: .track,
+        query: ["limit": "20"],
+      )
+      Shelf(
+        title: String(
+          localized: "syra.home.sections.popularAlbums",
+          defaultValue: "Popular albums",
+        ),
+        path: "browse/popular/albums",
+        kind: .album,
+        query: ["limit": "8"],
+      )
+      Shelf(
+        title: String(
+          localized: "syra.home.sections.popularArtists",
+          defaultValue: "Popular artists",
+        ),
+        path: "browse/popular/artists",
+        kind: .artist,
+        query: ["limit": "8"],
+      )
+      Shelf(
+        title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+        path: "podcasts",
+        kind: .podcast,
+        query: ["limit": "12"],
+      )
+      HomeAbout()
+    }
+  }
+}

@@ -1,0 +1,167 @@
+import OxyHost
+import Routes
+import SyraKit
+
+struct Detail: View {
+  let id: String
+  let category: Kind
+  let endpoint: String
+  var start: Double = 0.0
+  @State private var item: Media? = none
+  @State private var document: JSONValue? = none
+  @State private var loading = true
+  @State private var saved = false
+  @State private var busy = false
+  @State private var errorText = ""
+
+  func load() async {
+    loading = true
+    document = none
+    item = none
+    errorText = ""
+    guard validKey(id) else {
+      loading = false
+      return
+    }
+    do {
+      let client = syra.client()
+      let data = payload(try await client.get("\(endpoint)/\(id)", as: JSONValue.self))
+      document = data
+      item = media(data[category.rawValue] ?? data, as: category, api: syra.base)
+      if syra.account.isSignedIn && category != .episode {
+        let library = payload(try await client.get("library", as: JSONValue.self))
+        let field = category == .album ? "savedAlbums" : category ==
+          .artist ? "followedArtists" : category == .podcast ? "subscribedPodcasts" : category ==
+          .playlist ? "savedPlaylists" : "likedTracks"
+        let ids = library[field]?.array ??
+          (category == .playlist ? library["playlists"]?.array : none) ?? []
+        saved = ids.compactMap { $0.string }.contains(id)
+      }
+    } catch { errorText = "Could not load this item." }
+    loading = false
+  }
+
+  func toggleSave() async {
+    guard syra.account.isSignedIn else {
+      syra.account.openSignIn()
+      return
+    }
+    guard !busy, validKey(id) else { return }
+    busy = true
+    let verb = category == .track ? "like" : category == .artist ? "follow" : category ==
+      .podcast ? "subscribe" : "save"
+    let action = saved ? "un\(verb)" : verb
+    let prefix = category == .podcast ? "" : "library/"
+    do {
+      _ = try await syra.client().send(.post, "\(prefix)\(category.rawValue)s/\(id)/\(action)")
+      saved = !saved
+      errorText = ""
+    } catch { errorText = "Could not update your library." }
+    busy = false
+  }
+
+  var body: some View {
+    Page(title: item?.title ?? "Syra") {
+      if loading {
+        ProgressView().label(String.common(.loading))
+      } else if let entry = item, let data = document {
+        if let image = entry.artwork {
+          Image(image)
+          .contentFit(.cover)
+          .frame(width: artSize, height: artSize)
+          .corner(.lg)
+          .clipped()
+          .accessibilityHidden(true)
+        }
+        if let artist = entry.artistId {
+          Button(entry.byline).style(.plain).onPress { push(href: "/p/\(percentEncoded(artist))") }
+        } else if !entry.byline.isEmpty {
+          Text(entry.byline).foreground(.muted)
+        }
+        HStack(spacing: .md) {
+          if entry.stream != none {
+            Button(
+              category == .episode && resumePosition(data) > 0.0 ? String(
+                localized: "syra.episode.resume",
+                defaultValue: "Resume",
+              ) : String(localized: "syra.listener.play", defaultValue: "Play"),
+            )
+            .onPress {
+              task {
+                await Playback.shared.play(
+                  [entry],
+                  at: 0,
+                  start: category == .episode ? resumePosition(data) : start,
+                )
+              }
+            }
+          }
+          if category != .episode {
+            Button(
+              saved ? String(
+                localized: "syra.common.removeFromLibrary",
+                defaultValue: "Remove from your library",
+              ) : String(
+                localized: "syra.common.saveToLibrary",
+                defaultValue: "Save to your library",
+              ),
+            )
+            .style(.subtle)
+            .disabled(busy)
+            .onPress { task { await toggleSave() } }
+          }
+        }
+        if !errorText.isEmpty { Text(errorText).liveRegion(.polite) }
+        if entry.generated { Text("AI-generated episode").font(.headline) }
+        if !entry.description.isEmpty { Text(entry.description) }
+        if category == .episode || category == .podcast {
+          PodcastCredits(persons: data["persons"]?.array ?? data[category.rawValue]?["persons"]?.array ?? [])
+        }
+        if category == .artist {
+          if let music = data["music"] {
+            TrackList(items: collection(music, kind: .track, api: syra.base))
+            TrackList(items: collection(music, kind: .album, api: syra.base))
+          }
+          if let shows = data["appearsIn"] {
+            TrackList(items: collection(shows, kind: .podcast, api: syra.base))
+          }
+        } else if category == .album || category == .playlist {
+          Shelf(
+            title: String(localized: "syra.common.tracks", defaultValue: "Tracks"),
+            path: "\(endpoint)/\(id)/tracks",
+            kind: .track,
+          )
+        } else if category == .podcast {
+          TrackList(items: collection(data, kind: .episode, api: syra.base))
+        } else if category == .episode {
+          EpisodeExtras(episode: entry, data: data["episode"] ?? data)
+        } else if category == .track {
+          TrackActions(track: entry)
+          Button(
+            String(
+              localized: "syra.copyright.title",
+              defaultValue: "Report copyright infringement",
+            ),
+          )
+          .style(.plain)
+          .onPress { push(href: "/copyright/report?trackId=\(percentEncoded(id))") }
+        }
+        if category == .track ||
+          category == .album ||
+          category == .artist ||
+          category == .playlist {
+          Button(String(localized: "syra.radio.label", defaultValue: "Radio"))
+          .style(.subtle)
+          .onPress { push(href: "/radio/\(category.rawValue)/\(percentEncoded(id))") }
+        }
+      } else {
+        EmptyState("Unavailable")
+        .description(errorText)
+        .action(Button(String.common(.retry)).onPress { task { await load() } })
+      }
+    }
+    .task(id: id) { await load() }
+  }
+
+  private let artSize: Double = 208.0
+}

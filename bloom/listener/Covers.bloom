@@ -1,0 +1,37 @@
+import MediaParts
+import Routes
+import SyraKit
+
+struct Covers: View {
+  let items: [Media]
+  private let width: Double = 144.0
+
+  var body: some View {
+    HStack(alignment: .start, spacing: .md) {
+      ForEach(items) {
+        item in
+        VStack(alignment: .leading, spacing: .sm) {
+          MediaCard(label: item.title, onPress: { push(href: item.path) }) {
+            if let image = item.artwork {
+              Image(image)
+              .contentFit(.cover)
+              .frame(width: width, height: width)
+              .accessibilityHidden(true)
+            } else {
+              Icon(.music2)
+              .foreground(.muted)
+              .frame(width: width, height: width)
+              .background(.surface)
+            }
+          }
+          Text(item.title).font(.headline).lines(1)
+          if !item.byline.isEmpty { Text(item.byline).foreground(.muted).lines(1) }
+        }
+        .frame(width: width)
+        .mediaCardHover()
+      }
+    }
+    .wrap()
+    .frame(width: .full)
+  }
+}

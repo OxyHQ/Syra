@@ -1,0 +1,15 @@
+import SyraKit
+
+struct LiveScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.live.title", defaultValue: "Live")) {
+      Rooms(
+        session: syra,
+        onJoin: {
+          Playback.shared.save()
+          Playback.shared.reset()
+        },
+      )
+    }
+  }
+}

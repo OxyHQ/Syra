@@ -1,0 +1,120 @@
+import SyraKit
+
+test("catalog and private files with the same id use different signed streams") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let track = jsonObject(
+    [
+      "id": String.encode("42"),
+      "title": String.encode("Sunrise"),
+      "isAvailable": Bool.encode(true),
+    ],
+  )
+  let file = jsonObject(
+    ["id": String.encode("42"), "title": String.encode("Sunrise"), "kind": String.encode("upload")],
+  )
+  #expect(media(track, as: .track, api: base)?.stream == "stream/42")
+  #expect(media(file, as: .track, api: base)?.stream == "uploads/42/stream")
+  #expect(media(track, as: .episode, api: base)?.stream == "podcasts/episodes/42/stream")
+}
+
+test("unavailable and copyright-removed tracks never get a play control") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let missing = jsonObject(["id": String.encode("42"), "title": String.encode("Track")])
+  let removed = jsonObject(
+    [
+      "id": String.encode("42"),
+      "title": String.encode("Track"),
+      "isAvailable": Bool.encode(true),
+      "copyrightRemoved": Bool.encode(true),
+    ],
+  )
+  #expect(media(missing, as: .track, api: base) == none)
+  #expect(media(removed, as: .track, api: base) == none)
+}
+
+test("resume only seeks to unfinished positive episode progress") {
+  #expect(resumePosition(jsonObject(["progressSec": Double.encode(90.0)])) == 90.0)
+  #expect(resumePosition(jsonObject(["progressSec": Double.encode(-1.0)])) == 0.0)
+  #expect(
+    resumePosition(
+      jsonObject(["completed": Bool.encode(true), "progressSec": Double.encode(42.0)]),
+    ) ==
+      0.0,
+  )
+}
+
+test("speaker permissions fail closed and grants require a secure websocket") {
+  #expect(maySpeak("host") && maySpeak("speaker"))
+  #expect(!maySpeak("listener") && !maySpeak("admin"))
+  #expect(liveGrant(jsonObject(["url": String.encode("wss://example.com")])) == none)
+  #expect(
+    liveGrant(
+      jsonObject(["url": String.encode("http://example.com"), "token": String.encode("test")]),
+    ) ==
+      none,
+  )
+  #expect(
+    liveGrant(
+      jsonObject(["url": String.encode("wss://example.com"), "token": String.encode("test")]),
+    ) ==
+      "wss://example.com",
+  )
+}
+
+test("radio has no empty seedId for a user station and rejects malformed deep links") {
+  #expect(stationQuery(["user"])?["seedType"] == "user")
+  #expect(stationQuery(["user"])?["seedId"] == none)
+  #expect(stationQuery(["artist", "23"])?["seedId"] == "23")
+  #expect(stationQuery(["artist"]) == none)
+  #expect(stationQuery(["track", "../playlists"]) == none)
+  #expect(stationQuery(["private", "23"]) == none)
+}
+
+test("a catalogue cover resolves against the API while an external podcast cover stays external") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  #expect(cover("cover", api: base) == "https://api.syra.fm/api/images/cover")
+  #expect(cover("/api/images/42", api: base) == "https://api.syra.fm/api/images/42")
+  #expect(cover("https://example.org/episode.png", api: base) == "https://example.org/episode.png")
+  #expect(cover("../private", api: base) == none)
+}
+
+test("the add-to-playlist picker offers owned and editable lists only") {
+  let base = URL.parse("https://api.syra.fm/api") ?? fatal("test base")
+  let doc = try JSON.parse(
+    "{\"playlists\":[{\"id\":\"1\",\"name\":\"Mine\",\"ownerOxyUserId\":\"me\"},{\"id\":\"2\",\"name\":\"Shared\",\"collaborators\":[{\"oxyUserId\":\"me\",\"role\":\"editor\"}]},{\"id\":\"3\",\"name\":\"Read only\",\"collaborators\":[{\"oxyUserId\":\"me\",\"role\":\"viewer\"},{\"oxyUserId\":\"other\",\"role\":\"editor\"}]},{\"id\":\"../invalid\",\"name\":\"No\",\"ownerOxyUserId\":\"me\"}]}",
+  )
+  #expect(editablePlaylists(doc, user: "me", api: base).map { $0.id } == ["1", "2"])
+  #expect(editablePlaylists(doc, user: "", api: base).isEmpty)
+}
+
+test("the playhead is readable at either end of a long recording") {
+  #expect(playbackTime(-1.0) == "0:00")
+  #expect(playbackTime(60.9) == "1:00")
+  #expect(playbackTime(3702.3) == "1:01:42")
+}
+test("shuffling keeps the selected index and every occurrence") {
+  #expect(playbackOrder(3, startingAt: 1, shuffle: false) == [0, 1, 2])
+  #expect(playbackOrder(0, startingAt: 0, shuffle: true).isEmpty)
+  let order = playbackOrder(4, startingAt: 2, shuffle: true)
+  #expect(order.first == 2)
+  #expect(order.count == 4)
+  for i in 0..<4 { #expect(order.contains(i)) }
+}
+
+test("moderation excludes the host, listeners, duplicates and invalid speaker IDs") {
+  let rows = try JSON.parse(
+    "[{\"userId\":\"h\",\"role\":\"host\"},{\"userId\":\"h\",\"role\":\"speaker\"},{\"userId\":\"speaker\",\"role\":\"speaker\"},{\"userId\":\"speaker\",\"role\":\"speaker\"},{\"userId\":\"listener\",\"role\":\"listener\"},{\"userId\":\"/\",\"role\":\"speaker\"},{\"role\":\"speaker\"}]",
+  )
+  #expect(removableSpeakers(rows.array ?? [], host: "h") == ["speaker"])
+}
+
+test("podcast credits prioritize valid profile links and ignore publisher hrefs") {
+  let profile = jsonObject(["username": String.encode("ada"), "linkedArtistId": String.encode("artist")])
+  let artist = jsonObject(["username": String.encode("../me"), "linkedArtistId": String.encode("artist"), "personId": String.encode("guest")])
+  let person = jsonObject(["personId": String.encode("guest")])
+  let external = jsonObject(["username": String.encode(".."), "href": String.encode("https://example.invalid")])
+  #expect(creditPath(profile) == "/u/ada")
+  #expect(creditPath(artist) == "/p/artist")
+  #expect(creditPath(person) == "/p/guest")
+  #expect(creditPath(external) == none)
+}

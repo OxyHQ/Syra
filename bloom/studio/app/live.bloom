@@ -1,0 +1,9 @@
+import SyraKit
+
+struct LiveScreen: View {
+  var body: some View {
+    CreatorPage(title: String(localized: "syra.live.title", defaultValue: "Live")) {
+      Rooms(session: studio)
+    }
+  }
+}

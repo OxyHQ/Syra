@@ -1,0 +1,10 @@
+/sw.js
+  Cache-Control: no-store
+/entry.js
+  Cache-Control: no-cache
+/bloom.css
+  Cache-Control: no-cache
+/locales/*
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache

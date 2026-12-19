@@ -1,0 +1,60 @@
+import BuildConfig
+import OxyAccountSheet
+import OxyHost
+import Routes
+import SyraKit
+
+let syra = SyraSession(clientId: BuildConfig.clientId, api: BuildConfig.api)
+
+struct RootLayout: View {
+  private let appearance = theme
+  var body: some View {
+    OxyAccountSheet(account: syra.account) {
+      VStack(spacing: .none) {
+        NavigationStack(
+          root: Route.home,
+          tabs: [
+            Tab(
+              route: Route.home,
+              title: String(localized: "syra.common.home", defaultValue: "Home"),
+              icon: "home",
+            ),
+            Tab(route: Route.search(q: none), title: String.common(.search), icon: "search"),
+            Tab(
+              route: Route.live,
+              title: String(localized: "syra.live.title", defaultValue: "Live"),
+              icon: "headphone",
+            ),
+            Tab(
+              route: Route.podcasts,
+              title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
+              icon: "mic",
+            ),
+            Tab(
+              route: Route.library,
+              title: String(localized: "syra.library.title", defaultValue: "Library"),
+              icon: "playList",
+            ),
+          ],
+        ) { route in PerAccount { RouteScreen(route: route) } }
+        .flex("1")
+        RoomBar(session: syra)
+        PlayerBar()
+      }
+      .flex("1")
+    }
+    .colorScope(appearance.scheme)
+    .task {
+      if let language = KeyValueStore(name: "syra.appearance").string("language") {
+        Locale.prefer(Locale(identifier: language))
+      }
+      Browser.removeServedFrame()
+      await syra.account.start()
+      Playback.shared.restoreModes()
+    }
+    .onChange(of: AccountScope.shared.key) {
+      Playback.shared.reset()
+      LiveSession.shared.leave()
+    }
+  }
+}

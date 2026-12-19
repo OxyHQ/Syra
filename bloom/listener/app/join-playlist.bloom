@@ -1,0 +1,40 @@
+import Routes
+import SyraKit
+
+struct JoinPlaylistScreen: View {
+  let token: String?
+  @State private var joining = false
+  @State private var failed = false
+
+  func join(_ invite: String) async {
+    guard !joining else { return }
+    joining = true
+    defer { joining = false }
+    do {
+      let response = try await syra
+        .client()
+        .send(.post, "playlists/join", json: jsonObject(["token": String.encode(invite)]))
+      let result = payload(try response.json())
+      guard let id = result["playlistId"]?.string else {
+        failed = true
+        return
+      }
+      replace(href: "/playlist/\(percentEncoded(id))")
+    } catch { failed = true }
+  }
+
+  var body: some View {
+    Page(title: "Join playlist") {
+      if let invite = token, invite.count == 43 {
+        AccountGate(session: syra, title: "Join playlist") {
+          Button(String(localized: "syra.collaboration.accept", defaultValue: "Accept invitation"))
+          .disabled(joining)
+          .onPress { task { await join(invite) } }
+        }
+        if failed { Text("Could not join this playlist.").liveRegion(.polite) }
+      } else {
+        EmptyState("Invalid invitation")
+      }
+    }
+  }
+}

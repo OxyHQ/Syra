@@ -1,0 +1,42 @@
+import OxyHost
+
+struct HomeAbout: View {
+  private let sdkName = "@syra.fm/sdk"
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      if !syra.account.isSignedIn {
+        Text("Syra, music and podcasts by Oxy").font(.title1)
+        Text("What is Syra?").font(.title2)
+        Text("Syra is a music and podcast platform for iOS, Android and the web. It is made by Oxy. Artists upload their own work, listeners stream it, and live audio rooms run on top of the same catalogue, so an album, a show and a live conversation all sit in one app and one library.")
+        Text("Where does the music on Syra come from?").font(.title2)
+        Text("Every track is Syra hosted, and music enters through exactly one path: a creator uploads it, it is transcoded for streaming, and it becomes playable. A track removed for copyright is neither listed nor playable, and anyone can report a violation, with or without an account.")
+        Text("What can you do with music on Syra?").font(.title2)
+        Text("Browse music by genre, search for tracks, albums, artists and playlists, start a song or artist radio, and see lyrics and credits. Playlists can be public, private or unlisted, and their owner can invite editors and viewers. You can follow artists, save albums and liked songs, and share a link to a track that opens at the moment you choose. You can keep your own MP3, FLAC, OGG, M4A and WAV files in a private locker that only you can hear, and move playback between your signed-in devices.")
+        Text("How do podcasts work on Syra?").font(.title2)
+        Text("Syra mirrors podcasts from external RSS feeds. Find a show, subscribe to it and continue listening to the episodes you started, with chapters and transcripts where an episode has them. Creators manage their own shows and episodes in Syra Studio.")
+        Text("What are live audio rooms on Syra?").font(.title2)
+        Text("Drop into a room, or start your own, now or on a schedule, and invite people to listen and talk. Live rooms are part of the same app as the music and podcasts, so there is nothing else to set up.")
+        Text("Who is Syra for?").font(.title2)
+        Text("Syra is for listeners who want music, podcasts and live conversation in one place. It is for artists and podcasters, who use Syra Studio, the creator portal, to upload music, run insights, manage shows and go live. And it is for developers, who can read the public catalogue with the @syra.fm/sdk package, which also carries the live rooms engine.")
+        Text("Which platforms does Syra run on?").font(.title2)
+        Text("Syra is built for iOS, Android and the web from one codebase. In a browser, open syra.fm; the web version can also be installed like an app. Signed Android builds are published on the releases page of the project on GitHub. Signed in, your playlists and library follow you from one device to another.")
+        Text("How does signing in with an Oxy account work?").font(.title2)
+        Text("You can browse the catalogue without an account. To play tracks, build playlists, keep a library or upload files, sign in with an Oxy account, the same account you use across Oxy apps. The sign-in dialog opens inside Syra, and Syra Studio uses that account for creators too.")
+        Text("Where is Syra's source code?").font(.title2)
+        Text("The code is on GitHub at OxyHQ/Syra and is source-available under the Breathe License 1.0. The listener app, the API, Syra Studio and the public SDK live in that one repository.")
+        Text("Browse").link("/browse")
+        Text("Podcasts").link("/podcasts")
+        Text("Live").link("/live")
+        Text("Report a copyright violation").link("/copyright/report")
+        Text("Syra Studio").link("https://studio.syra.fm/")
+        Text(sdkName).link("https://www.npmjs.com/package/@syra.fm/sdk")
+      }
+      Text("Syra is made by Oxy").link("https://oxy.so/")
+      Text("Privacy").link("https://oxy.so/transparency/legal/privacy/")
+      Text("Consumer Health Data Privacy").link("https://oxy.so/transparency/legal/health-privacy/")
+      Text("Terms").link("https://oxy.so/transparency/legal/terms/")
+      Text("Source code").link("https://github.com/OxyHQ/Syra")
+    }
+    .frame(width: .full)
+  }
+}

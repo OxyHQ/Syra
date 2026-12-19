@@ -1,32 +1,42 @@
 name: Android release
 
-# Signed Android releases of Syra and Syra Studio, built on Oxy's build machine
-# by OxyHQ/oxy's reusable workflow (docs/engineering/build-and-deploy.md,
-# "Native Android releases"). A run builds only when the app's `version` has no
-# GitHub release yet (`android-v<version>`, `studio-android-v<version>`); a
-# JS-only change ships as an OTA update (publish-update.yml). The build env is
-# each app's eas.json `production` profile.
-
+# Both targets use the native Compose host. Never ship a JS update to an
+# existing installation. Store releases use the existing Oxy signing service.
 on:
-  push:
-    branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Bloom app to build
+        type: choice
+        options: [listener, studio]
+        required: true
+      version:
+        description: New semantic version above the installed version
+        type: string
+        required: true
+      track:
+        description: Play destination after device review
+        type: choice
+        options: ['none', internal, beta, production]
+        default: 'none'
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  syra:
+  release:
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
     uses: OxyHQ/oxy/.github/workflows/android-release.yml@main
     with:
-      app-dir: packages/frontend
-
-  studio:
-    permissions:
-      contents: write
-    uses: OxyHQ/oxy/.github/workflows/android-release.yml@main
-    with:
-      app-dir: packages/studio
-      tag-prefix: studio-android
+      builder: bloom-native
+      checkout-path: Syra
+      bloom-refs: 'Syra=main'
+      expect-package: ${{ inputs.app == 'studio' && 'fm.syra.studio' || 'fm.syra.app' }}
+      app-dir: bloom/${{ inputs.app }}
+      bloom-toolchain: bloom/toolchain
+      version: ${{ inputs.version }}
+      play-track: ${{ inputs.track }}
+      tag-prefix: ${{ inputs.app == 'studio' && 'studio-android' || 'android' }}

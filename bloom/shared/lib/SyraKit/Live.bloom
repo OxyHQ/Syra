@@ -1,0 +1,367 @@
+import OxyHost
+
+/// The REST service supplies grants. Only the rooms namespace determines who
+/// may speak. Receiving an elevated role must never open a microphone.
+public func maySpeak(_ role: String) -> Bool { role == "speaker" || role == "host" }
+
+/// Only another current speaker may be returned to the audience. Never
+/// offer the action for the host, an absent member or a malformed row.
+public func removableSpeakers(_ rows: [JSONValue], host: String) -> [String] {
+  var ids: [String] = []
+  for row in rows {
+    if row["role"]?.string == "speaker", let id = row["userId"]?.string, validKey(id), id !=
+      host, !ids.contains(id) {
+      ids.append(id)
+    }
+  }
+  return ids
+}
+
+public func liveGrant(_ response: JSONValue) -> String? {
+  let value = payload(response)
+  guard let address = value["url"]?.string, let url = URL.parse(address), url.scheme ==
+    "wss", !url.host.isEmpty, let token = value["token"]?.string, !token.isEmpty else {
+    return none
+  }
+  return address
+}
+
+@MainActor
+@Observable
+public final class LiveSession {
+  public static let shared = LiveSession()
+  public private(set) var room: Media? = none
+  public private(set) var status = ""
+  public private(set) var role = ""
+  public private(set) var muted = true
+  public private(set) var connected = false
+  public private(set) var count = 0
+  public private(set) var requests: [String] = []
+  public private(set) var recording = false
+  public private(set) var speakers: [String] = []
+  public private(set) var requested = false
+  private var muteRevision = 0
+  private var generation = 0
+  private var joiningAudio = false
+  private var updatingMic = false
+  @ObservationIgnored private var audio: LiveAudioRoom? = none
+  @ObservationIgnored private var socket: SocketIOClient? = none
+  @ObservationIgnored private var cleanup: [() -> Void] = []
+
+  func send(
+    _ event: String,
+    _ extra: [String: JSONValue] = [:],
+    ack: ((JSONValue) -> Void)? = none,
+  ) {
+    guard let id = room?.id else { return }
+    var fields = extra
+    fields["roomId"] = String.encode(id)
+    socket?.emit(event, jsonObject(fields), namespace: "/rooms", ack: ack)
+  }
+
+  public func leave() {
+    generation += 1
+    if room != none { send("room:leave") }
+    for cancel in cleanup { cancel() }
+    cleanup = []
+    socket?.close()
+    socket = none
+    audio?.leave()
+    audio = none
+    room = none
+    requests = []
+    speakers = []
+    requested = false
+    role = ""
+    status = ""
+    count = 0
+    connected = false
+    muted = true
+    recording = false
+    joiningAudio = false
+    updatingMic = false
+  }
+
+  func mute() {
+    muteRevision += 1
+    muted = true
+    if let active = audio { task { _ = await active.setMicrophone(false) } }
+  }
+
+  func people(_ data: JSONValue, me: String) {
+    let rows = data["participants"]?.array ?? []
+    count = rows.count
+    let person = rows.first(where: { $0["userId"]?.string == me })
+    role = data["myRole"]?.string ?? person?["role"]?.string ?? "listener"
+    speakers = role == "host" ? removableSpeakers(rows, host: me) : []
+    requests = requests.filter {
+      id in
+      role == "host" &&
+        rows.contains(where: { $0["userId"]?.string == id && $0["role"]?.string == "listener" })
+    }
+    if role != "listener" { requested = false }
+    if !maySpeak(role) || person?["isMuted"]?.bool == true { mute() }
+  }
+
+  func connectAudio(_ session: SyraSession, generation expected: Int) async {
+    guard generation == expected, !joiningAudio, audio == none, let id = room?.id else { return }
+    joiningAudio = true
+    defer { if generation == expected { joiningAudio = false } }
+    do {
+      let reply = try await session.client().send(.post, "rooms/\(id)/token")
+      guard expected == generation else { return }
+      let body = payload(try reply.json())
+      guard let url = liveGrant(body), let token = body["token"]?.string else {
+        status = "Room audio unavailable"
+        return
+      }
+      audio = LiveAudioRoom.join(
+        url,
+        token: token,
+        onState: {
+          state in
+          if self.generation == expected {
+            self.connected = state == .connected
+            self.status = self.connected ? "Live" : "Connecting audio"
+            if !self.connected { self.mute() }
+          }
+        },
+        onError: { _ in if self.generation == expected { self.status = "Room audio unavailable" } },
+      )
+    } catch { if generation == expected { status = "Could not join room audio" } }
+  }
+
+  func join(_ item: Media, session: SyraSession) {
+    guard validKey(item.id), let me = session.account.session.userId else {
+      session.account.openSignIn()
+      return
+    }
+    leave()
+    room = item
+    status = "Connecting"
+    let expected = generation
+    let client = SocketIOClient(
+      session.base.host == "localhost" ? "http://localhost:4120" : "https://api.syra.fm",
+    )
+    socket = client
+    client.auth = {
+      guard let bearer = await session.account.authorization(), await self.generation ==
+        expected, await session.account.session.userId == me else { return none }
+      return jsonObject(["token": String.encode(bearer.droppingPrefix("Bearer "))])
+    }
+    let events = [
+      "room:ended",
+      "room:participants:update",
+      "room:participant:mute",
+      "speaker:removed",
+      "speaker:denied",
+      "speaker:approved",
+      "speaker:request:received",
+      "room:recording:started",
+      "room:recording:stopped",
+    ]
+    for event in events {
+      cleanup
+      .append(
+        client.on(event, namespace: "/rooms") { data in
+          guard expected == self.generation else { return }
+          if event == "room:participant:mute" {
+            if data["userId"]?.string == me && data["isMuted"]?.bool == true { self.mute() }
+            return
+          }
+          guard data["roomId"]?.string == item.id else { return }
+          switch event {
+          case "room:ended":
+            self.leave()
+          case "room:participants:update":
+            self.people(data, me: me)
+          case "speaker:removed":
+            self.role = "listener"
+            self.requested = false
+            self.mute()
+          case "speaker:denied":
+            self.requested = false
+            self.status = "Request declined"
+          case "speaker:approved":
+            self.requested = false
+            self.status = "Approved. Unmute to speak."
+          case "speaker:request:received":
+            if self.role == "host", let user = data["userId"]?.string, validKey(user), user !=
+              me, !self.requests.contains(user) {
+              self.requests.append(user)
+            }
+          case "room:recording:started":
+            self.recording = true
+          case "room:recording:stopped":
+            self.recording = false
+          default:
+            return
+          }
+        },
+      )
+    }
+    cleanup
+    .append(
+      client.onConnection(
+        namespace: "/rooms",
+        connected: { _ in
+          if self.generation != expected { return }
+          self
+          .send(
+            "room:join",
+            ack: { data in
+              if self.generation != expected { return }
+              guard data["success"]?.bool == true else {
+                self.status = "Could not join"
+                return
+              }
+              self.people(data, me: me)
+              self.status = self.connected ? "Live" : "Connecting audio"
+              task { await self.connectAudio(session, generation: expected) }
+            },
+          )
+        },
+        disconnected: {
+          if self.generation == expected {
+            self.mute()
+            self.role = ""
+            self.speakers = []
+            self.requested = false
+            self.status = "Reconnecting"
+          }
+        },
+      ),
+    )
+  }
+
+  func end(_ session: SyraSession) async {
+    guard role == "host", let id = room?.id else { return }
+    let expected = generation
+    do {
+      _ = try await session.client().send(.post, "rooms/\(id)/stop")
+      if expected == generation { leave() }
+    } catch { if expected == generation { status = "Could not end this room" } }
+  }
+
+  func toggleMic() async {
+    guard maySpeak(role), connected, !updatingMic, let active = audio else { return }
+    let expected = generation
+    let revision = muteRevision
+    let publish = muted
+    updatingMic = true
+    let result = await active.setMicrophone(publish)
+    guard generation == expected else { return }
+    updatingMic = false
+    if !maySpeak(role) || !connected || revision != muteRevision {
+      mute()
+      return
+    }
+    muted = result != .on
+    status = publish && muted ? "Check microphone access" : "Live"
+    send("audio:mute", ["isMuted": Bool.encode(muted)])
+  }
+
+  func request() {
+    guard role == "listener", !requested, connected else { return }
+    requested = true
+    let expected = generation
+    send(
+      "speaker:request",
+      ack: { reply in
+        guard self.generation == expected, self.role == "listener" else { return }
+        if reply["success"]?.bool != true {
+          self.requested = false
+          self.status = reply["error"]?.string ?? "Could not request to speak"
+        }
+      },
+    )
+  }
+
+  func answer(_ id: String, allow: Bool) {
+    guard role == "host", requests.contains(id) else { return }
+    if !allow {
+      send("speaker:deny", ["targetUserId": String.encode(id)])
+      requests = requests.filter { $0 != id }
+      return
+    }
+    let expected = generation
+    send(
+      "speaker:approve",
+      ["targetUserId": String.encode(id)],
+      ack: { reply in
+        guard self.generation == expected, self.role == "host" else { return }
+        if reply["success"]?.bool == true {
+          self.requests = self.requests.filter { $0 != id }
+        } else {
+          self.status = "Could not approve this speaker"
+        }
+      },
+    )
+  }
+
+  func demote(_ id: String) {
+    guard role == "host", speakers.contains(id) else { return }
+    let expected = generation
+    send(
+      "speaker:remove",
+      ["targetUserId": String.encode(id)],
+      ack: { response in
+        guard self.generation == expected, self.role == "host" else { return }
+        if response["success"]?.bool != true { self.status = "Could not remove this speaker" }
+      },
+    )
+  }
+}
+
+public struct RoomBar: View {
+  let session: SyraSession
+  @State private var endId = ""
+  private let live = LiveSession.shared
+
+  public var body: some View {
+    if let room = live.room {
+      VStack(alignment: .leading, spacing: .xs) {
+        Text(room.title).font(.headline).lines(1)
+        Text("\(live.status) · \(live.count) participants").liveRegion(.polite)
+        if live.recording { Text("Recording").liveRegion(.polite) }
+        HStack(spacing: .sm) {
+          if maySpeak(live.role) {
+            Button(live.muted ? "Unmute" : "Mute")
+            .disabled(!live.connected)
+            .onPress { task { await live.toggleMic() } }
+          } else if live.role == "listener" {
+            Button(live.requested ? "Request sent" : "Request to speak")
+            .disabled(!live.connected || live.requested)
+            .onPress { live.request() }
+          }
+          Button("Leave").style(.subtle).onPress { live.leave() }
+        }
+        if live.role == "host" {
+          if endId == room.id {
+            Text("End this room for everyone?")
+            HStack(spacing: .sm) {
+              Button("End room")
+              .onPress {
+                endId = ""
+                task { await live.end(session) }
+              }
+              Button("Cancel").style(.plain).onPress { endId = "" }
+            }
+          } else {
+            Button("End room").style(.plain).onPress { endId = room.id }
+          }
+        }
+        if live.role == "host", let first = live.requests.first {
+          Text("\(first) wants to speak").lines(1)
+          HStack(spacing: .sm) {
+            Button("Allow").onPress { live.answer(first, allow: true) }
+            Button("Decline").style(.plain).onPress { live.answer(first, allow: false) }
+          }
+        }
+      }
+      .padding(.md)
+      .frame(width: .full)
+      .background(.surface)
+    }
+  }
+}

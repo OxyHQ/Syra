@@ -1,0 +1,29 @@
+/// Keep each occurrence distinct, even when a song appears twice. Shuffling
+/// leaves the selected occurrence first and visits the rest exactly once.
+public func playbackOrder(_ count: Int, startingAt: Int, shuffle: Bool) -> [Int] {
+  guard startingAt >= 0 && startingAt < count else { return [] }
+  var order: [Int] = []
+  for i in 0..<count { order.append(i) }
+  if shuffle {
+    order[startingAt] = 0
+    order[0] = startingAt
+    for i in 1..<count {
+      let other = Int.random(in: i, to: count)
+      let held = order[i]
+      order[i] = order[other]
+      order[other] = held
+    }
+  }
+  return order
+}
+
+public func playbackTime(_ seconds: Double) -> String {
+  guard seconds.isFinite else { return "0:00" }
+  let total = Int(max(0.0, seconds))
+  let hours = total / 3600
+  let mins = (total % 3600) / 60
+  let secs = total % 60
+  let pad = { (n: Int) -> String in n < 10 ? "0\(n)" : "\(n)" }
+  if hours > 0 { return "\(hours):\(pad(mins)):\(pad(secs))" }
+  return "\(mins):\(pad(secs))"
+}

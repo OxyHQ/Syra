@@ -1,0 +1,19 @@
+import Routes
+import SyraKit
+
+struct HistoryScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.listener.history", defaultValue: "Recently played"),
+      ) {
+        Shelf(
+          title: String(localized: "syra.listener.history", defaultValue: "Recently played"),
+          path: "library/recently-played",
+          kind: .track,
+        )
+      }
+    }
+  }
+}

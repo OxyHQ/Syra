@@ -1,0 +1,147 @@
+import OxyHost
+import Routes
+import SyraKit
+
+struct ShowScreen: View {
+  let id: String
+  @State private var show: Media? = none
+  @State private var episodes: [Media] = []
+  @State private var failed = false
+  @State private var owned = false
+  @State private var feed = ""
+  @State private var visibility = ""
+  @State private var count = 0
+  @State private var pending: Media? = none
+  @State private var busy = false
+  @State private var message = ""
+
+  func load() async {
+    guard validKey(id), let user = studio.account.session.userId else {
+      failed = true
+      return
+    }
+    do {
+      let body = payload(try await studio.client().get("podcasts/\(id)", as: JSONValue.self))
+      guard let value = body["podcast"], let entry = media(
+        value,
+        as: .podcast,
+        api: studio.base,
+      ), entry.id == id, studio.account.session.userId == user else {
+        failed = true
+        return
+      }
+      let rows = collection(body, kind: .episode, api: studio.base)
+      episodes = rows
+      count = value["episodeCount"]?.int ?? rows.count
+      owned = ownsShow(value, id: id, user: user)
+      let audience = value["visibility"]?.string ?? ""
+      visibility = audience
+      feed = ""
+      if audience == "public" && value["status"]?.string == "active" {
+        if value["source"]?.string == "syra" {
+          feed = studio.base.appending(path: "podcasts/\(id)/rss").absoluteString
+        } else if let link = value["feedUrl"]?.string, URL.parse(link)?.scheme == "https" {
+          feed = link
+        }
+      }
+      show = entry
+    } catch { failed = true }
+  }
+
+  func remove() async {
+    guard owned, !busy, let item = pending, validKey(
+      item.id,
+    ), let user = studio.account.session.userId else { return }
+    let entire = item.kind == .podcast
+    guard entire ? item.id == id : episodes.contains(item) else { return }
+    busy = true
+    pending = none
+    message = ""
+    defer { busy = false }
+    do {
+      let path = entire ? "podcasts/\(id)" : "episodes/\(item.id)"
+      let response = try await studio.client().send(.delete, path)
+      let reply = payload(try response.json())
+      guard studio.account.session.userId == user else { return }
+      guard reply["id"]?.string == item.id, entire || reply["podcastId"]?.string == id else {
+        message = "Could not confirm deletion. Refresh before retrying."
+        return
+      }
+      if entire {
+        replace(href: "/")
+      } else {
+        episodes = episodes.filter { $0.id != item.id }
+        count = max(0, count - 1)
+        message = "Episode deleted."
+      }
+    } catch { message = "Could not confirm deletion. Refresh before retrying." }
+  }
+
+  var body: some View {
+    CreatorPage(
+      title: show?.title ?? String(localized: "syra.common.podcast", defaultValue: "Podcast"),
+    ) {
+      VStack(alignment: .leading, spacing: .md) {
+        if let entry = show {
+          MediaLabel(item: entry)
+          if !entry.description.isEmpty { Text(entry.description) }
+          if !visibility.isEmpty { Text(visibility) }
+          if !feed.isEmpty {
+            Text(feed)
+            Button("Copy RSS link")
+            .style(.subtle)
+            .onPress { task { await Pasteboard.general.setString(feed) } }
+          }
+          if let item = pending {
+            Text("Delete “\(item.title)”?").font(.headline)
+            if item.kind == .podcast {
+              Text(
+                "This permanently removes the show, all \(count) episodes, subscriptions and saved positions. The RSS feed will stop working.",
+              )
+            } else {
+              Text("This permanently removes the episode and its saved positions.")
+            }
+            Button("Cancel").onPress { pending = none }
+            Button("Delete forever")
+            .style(.subtle)
+            .disabled(busy)
+            .onPress { task { await remove() } }
+          } else {
+            if owned {
+              Button("Upload episode").disabled(busy).onPress { push(href: "\(entry.path)/upload") }
+              Button("Generate episode")
+              .style(.subtle)
+              .disabled(busy)
+              .onPress { push(href: "\(entry.path)/generate") }
+            }
+            if !message.isEmpty { Text(message).liveRegion(.polite) }
+            ForEach(episodes) {
+              episode in
+              VStack(alignment: .leading, spacing: .xs) {
+                MediaLabel(item: episode)
+                if owned {
+                  Button("Delete episode")
+                  .label("Delete episode \(episode.title)")
+                  .style(.subtle)
+                  .disabled(busy)
+                  .onPress { pending = episode }
+                }
+              }
+            }
+            if owned {
+              Button("Delete show").style(.subtle).disabled(busy).onPress { pending = entry }
+            }
+          }
+        } else if failed {
+          EmptyState("Show unavailable")
+        } else {
+          ProgressView()
+        }
+      }
+    }
+    .task(id: "\(id)/\(studio.account.isSignedIn)") {
+      guard studio.account.isSignedIn else { return }
+      await load()
+    }
+  }
+}

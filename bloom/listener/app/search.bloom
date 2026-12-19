@@ -1,0 +1,59 @@
+import SyraKit
+
+struct SearchScreen: View {
+  let q: String?
+  @State private var text = ""
+  @State private var results: JSONValue? = none
+  @State private var loading = false
+  @State private var failed = false
+  @State private var submitted = ""
+
+  @State private var retry = 0
+
+  var body: some View {
+    Page(title: String.common(.search)) {
+      HStack(alignment: .center) {
+        TextField(
+          $text,
+          String(localized: "syra.search.placeholder", defaultValue: "Music, artists and podcasts"),
+        )
+        .grow()
+        .onSubmit { submitted = text.trimmed() }
+        Button(String.common(.search)).onPress { submitted = text.trimmed() }
+      }
+      if loading { ProgressView().label(String.common(.loading)) }
+      if failed {
+        EmptyState(String(localized: "syra.search.errors.title", defaultValue: "Search failed"))
+        .action(Button(String.common(.retry)).onPress { retry += 1 })
+      }
+      if let result = results {
+        if payload(result)["counts"]?["total"]?.int == 0 {
+          EmptyState(String(localized: "syra.state.no_results", defaultValue: "No results"))
+        }
+        TrackList(items: collection(result, kind: .track, api: syra.base))
+        TrackList(items: collection(result, kind: .album, api: syra.base))
+        TrackList(items: collection(result, kind: .artist, api: syra.base))
+        TrackList(items: collection(result, kind: .playlist, api: syra.base))
+        TrackList(items: collection(result, kind: .podcast, api: syra.base))
+        TrackList(items: collection(result, kind: .episode, api: syra.base))
+        TrackList(items: collection(result, kind: .user, api: syra.base))
+      }
+    }
+    .task(id: q ?? "") {
+      text = q ?? ""
+      submitted = q ?? ""
+    }
+    .task(id: "\(retry):\(submitted)") {
+      let query = submitted
+      results = none
+      failed = false
+      loading = !query.isEmpty
+      if query.isEmpty { return }
+      do {
+        let reply = try await syra.client().get("search", as: JSONValue.self, query: ["q": query])
+        if !Task.isCancelled { results = reply }
+      } catch { if !Task.isCancelled { failed = true } }
+      if !Task.isCancelled { loading = false }
+    }
+  }
+}

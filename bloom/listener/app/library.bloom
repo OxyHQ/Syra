@@ -1,0 +1,39 @@
+import Routes
+import SyraKit
+
+struct LibraryScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.library.title", defaultValue: "Your library"),
+      ) {
+        VStack(alignment: .leading, spacing: .md) {
+          Button(String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"))
+          .onPress { push(href: "/library/liked") }
+          Button(String(localized: "syra.listener.history", defaultValue: "Recently played"))
+          .onPress { push(href: "/library/history") }
+          Button(String(localized: "syra.listener.queue", defaultValue: "Queue"))
+          .onPress { push(href: "/library/queue") }
+          Button(String(localized: "syra.uploads.locker.title", defaultValue: "Your uploads"))
+          .onPress { push(href: "/library/uploads") }
+          Button(String(localized: "syra.sidebar.createPlaylist", defaultValue: "Create playlist"))
+          .onPress { push(href: "/create-playlist") }
+          Shelf(
+            title: String(
+              localized: "syra.library.continueListening",
+              defaultValue: "Continue listening",
+            ),
+            path: "episodes/continue",
+            kind: .episode,
+          )
+          Shelf(
+            title: String(localized: "syra.common.playlists", defaultValue: "Playlists"),
+            path: "playlists",
+            kind: .playlist,
+          )
+        }
+      }
+    }
+  }
+}

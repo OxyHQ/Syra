@@ -1,0 +1,46 @@
+import OxyHost
+import Routes
+import SyraKit
+
+struct HomeScreen: View {
+  @State private var shows: [Media] = []
+  @State private var loading = true
+  @State private var failed = false
+
+  func load() async {
+    loading = true
+    failed = false
+    do {
+      let response = try await studio.client().get("podcasts/mine", as: JSONValue.self)
+      shows = collection(response, kind: .podcast, api: studio.base)
+    } catch { failed = true }
+    loading = false
+  }
+
+  var body: some View {
+    CreatorPage(title: "Syra Studio") {
+      VStack(alignment: .leading, spacing: .md) {
+        Button("New podcast").onPress { push(href: "/podcasts/new") }
+        if loading {
+          ProgressView()
+        } else if failed {
+          EmptyState("Could not load your shows")
+          .action(Button(String.common(.retry)).onPress { task { await load() } })
+        } else if shows.isEmpty {
+          EmptyState("No podcasts yet")
+        }
+        ForEach(shows) {
+          show in
+          Card { MediaLabel(item: show) }
+          .style(.plain)
+          .label(show.title)
+          .onPress { push(href: show.path) }
+        }
+      }
+    }
+    .task(id: studio.account.isSignedIn) {
+      guard studio.account.isSignedIn else { return }
+      await load()
+    }
+  }
+}

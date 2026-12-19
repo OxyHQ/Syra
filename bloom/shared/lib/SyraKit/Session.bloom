@@ -1,0 +1,17 @@
+import OxyHost
+
+/// Every request goes through the account's refresh and cancellation policy, including
+/// public reads that can be personalized. Never reuse a client after a switch.
+@MainActor
+public final class SyraSession {
+  public let account: OxyAccount
+  public let base: URL
+
+  public init(clientId: String, api: String) {
+    registerAccountEnglish()
+    self.account = OxyAccount(clientId: clientId, apiURL: "https://api.oxy.so")
+    self.base = URL.parse(api) ?? fatal("Invalid Syra API origin")
+  }
+
+  public func client() -> HTTPClient { account.client(HTTPClient(baseURL: base)).scoped() }
+}

@@ -263,6 +263,9 @@
     "signedInFallback": "Accesso effettuato su Syra"
   },
   "home": {
+    "morning": "Buongiorno",
+    "afternoon": "Buon pomeriggio",
+    "evening": "Buonasera",
     "seo": {
       "title": "Syra - Musica in streaming"
     },

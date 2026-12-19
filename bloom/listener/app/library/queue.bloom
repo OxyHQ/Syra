@@ -1,0 +1,169 @@
+import Routes
+import SyraKit
+
+struct QueueScreen: View {
+  private let playback = Playback.shared
+
+  func modeName() -> String {
+    if playback.repeatMode == "all" {
+      return String(localized: "syra.listener.mode_all", defaultValue: "All")
+    }
+    if playback.repeatMode == "one" {
+      return String(localized: "syra.listener.mode", count: 1, defaultValue: "One song")
+    }
+    return String(localized: "syra.listener.mode_off", defaultValue: "Off")
+  }
+  var body: some View {
+    Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.listener.queue", defaultValue: "Queue"),
+      ) {
+        Button(
+          "\(String(localized:"syra.listener.shuffleQueue",defaultValue:"Shuffle")) · \(playback.shuffle ? String(localized:"syra.listener.mode_on",defaultValue:"On") : String(localized:"syra.listener.mode_off",defaultValue:"Off"))",
+        )
+        .style(.subtle)
+        .onPress { playback.toggleShuffle() }
+        Button("\(String(localized:"syra.listener.repeat",defaultValue:"Repeat")) · \(modeName())")
+        .style(.subtle)
+        .onPress { playback.cycleRepeat() }
+        QueueEditor()
+      }
+    }
+  }
+}
+
+private struct QueueEditor: View {
+  private let playback = Playback.shared
+  @State private var queue: SavedQueue? = none
+  @State private var busy = false
+  @State private var failed = false
+  @State private var clearing = false
+
+  func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    clearing = false
+    failed = false
+    do {
+      let reply = try await syra.client().get("queue", as: JSONValue.self)
+      let value = savedQueue(reply, api: syra.base)
+      queue = value
+      failed = value == none
+    } catch { failed = true }
+  }
+
+  func active(_ value: SavedQueue) -> Int {
+    playback.ownsQueue(value) ? playback.index : value.current
+  }
+
+  func apply(_ next: SavedQueue?) async {
+    guard !busy, !playback.queuePending, let before = queue else { return }
+    busy = true
+    defer { busy = false }
+    let owner = AccountScope.shared.key
+    let client = syra.client()
+    failed = false
+    clearing = false
+    do {
+      if let change = next, !change.items.isEmpty {
+        let reply = try await client.send(.put, "queue", json: change.replacement())
+        guard owner == AccountScope.shared.key else { return }
+        guard let committed = savedQueue(try reply.json(), api: syra.base) else {
+          failed = true
+          return
+        }
+        playback.acceptEdit(before, after: committed)
+        queue = committed
+      } else {
+        _ = try await client.send(.delete, "queue/clear")
+        guard owner == AccountScope.shared.key else { return }
+        if playback.ownsQueue(before) { playback.reset() }
+        queue = SavedQueue.empty()
+      }
+    } catch { failed = true }
+  }
+
+  func edit(_ from: Int, destination: Int?) async {
+    guard let saved = queue, let next = saved
+      .at(active(saved))
+      .edit(from, destination: destination) else { return }
+    await apply(next)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .sm) {
+      if busy || (queue == none && !failed) { ProgressView().label(String.common(.loading)) }
+      if failed {
+        Text(
+          String(
+            localized: "syra.common.retryHint",
+            defaultValue: "Check your connection and try again.",
+          ),
+        )
+        .liveRegion(.polite)
+        Button(String.common(.retry)).disabled(busy).onPress { task { await load() } }
+      }
+      if let saved = queue {
+        Text(
+          saved.context?["name"]?.string ??
+            String(localized: "syra.listener.savedQueue", defaultValue: "Saved queue"),
+        )
+        .font(.headline)
+        if saved.items.isEmpty {
+          Text(String(localized: "syra.state.empty_state", defaultValue: "Nothing to show"))
+        } else if clearing {
+          Button(String(localized: "syra.common.confirm", defaultValue: "Confirm"))
+          .disabled(busy)
+          .onPress { task { await apply(none) } }
+          Button(String(localized: "syra.common.cancel", defaultValue: "Cancel"))
+          .style(.plain)
+          .onPress { clearing = false }
+        } else {
+          Button(String(localized: "syra.listener.clearQueue", defaultValue: "Clear queue"))
+          .style(.subtle)
+          .disabled(busy || playback.queuePending || failed)
+          .onPress { clearing = true }
+        }
+        for i in 0..<saved.items.count {
+          HStack(alignment: .center, spacing: .xs) {
+            Card { MediaLabel(item: saved.items[i]) }
+            .style(.plain)
+            .flex("1")
+            .label(
+              String(
+                localized: "syra.common.playItem",
+                args: ["title": saved.items[i].title],
+                defaultValue: "Play {title}",
+              ),
+            )
+            .disabled(busy || playback.queuePending || failed)
+            .onPress { task { await playback.play(saved.items, at: i, fromQueue: true) } }
+            Button("↑")
+            .style(.plain)
+            .label("\(String(localized:"syra.listener.moveUp",defaultValue:"Move up")) \(i + 1)")
+            .disabled(i == 0 || busy || playback.queuePending || failed)
+            .onPress { task { await edit(i, destination: i - 1) } }
+            Button("↓")
+            .style(.plain)
+            .label(
+              "\(String(localized:"syra.listener.moveDown",defaultValue:"Move down")) \(i + 1)",
+            )
+            .disabled(i + 1 >= saved.items.count || busy || playback.queuePending || failed)
+            .onPress { task { await edit(i, destination: i + 1) } }
+            if active(saved) != i {
+              Button("×")
+              .style(.plain)
+              .label("\(String(localized:"syra.listener.remove",defaultValue:"Remove")) \(i + 1)")
+              .disabled(busy || playback.queuePending || failed)
+              .onPress { task { await edit(i, destination: none) } }
+            }
+          }
+          .frame(width: .full)
+        }
+      }
+    }
+    .task { await load() }
+  }
+}

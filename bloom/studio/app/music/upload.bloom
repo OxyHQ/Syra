@@ -1,0 +1,58 @@
+import OxyHost
+import Routes
+import SyraKit
+
+struct UploadTrackScreen: View {
+  @State private var artist = ""
+  @State private var albums: [Media] = []
+  @State private var loading = true
+  @State private var failed = false
+  @State private var disabled = false
+  @State private var albumsUnavailable = false
+
+  func load() async {
+    loading = true
+    failed = false
+    defer { loading = false }
+    let client = studio.client()
+    do {
+      let profile = payload(try await client.get("artists/me", as: JSONValue.self))
+      guard let id = profile["id"]?.string, validKey(id) else { return }
+      if profile["uploadsDisabled"]?.bool == true {
+        disabled = true
+        return
+      }
+      artist = id
+      guard let response = try? await client.get("artists/\(id)/albums", as: JSONValue.self) else {
+        albumsUnavailable = true
+        return
+      }
+      let rows = payload(response)["albums"]?.array ?? []
+      albums = rows
+        .filter { $0["artistId"]?.string == id }
+        .compactMap { media($0, as: .album, api: studio.base) }
+    } catch { failed = HTTPError.cast(error)?.status != 404 }
+  }
+
+  var body: some View {
+    CreatorPage(title: String(localized: "syra.uploads.title", defaultValue: "Upload music")) {
+      if loading {
+        ProgressView()
+      } else if disabled {
+        EmptyState("This artist cannot upload music.")
+      } else if failed {
+        EmptyState("Could not load this artist.")
+        .action(Button(String.common(.retry)).onPress { task { await load() } })
+      } else if artist.isEmpty {
+        Button("Register an artist").onPress { replace(href: "/music/register") }
+      } else {
+        if albumsUnavailable { Text("Could not load albums. You can upload a standalone track.") }
+        AudioUpload(session: studio, purpose: "track", artistId: artist, albums: albums)
+      }
+    }
+    .task(id: studio.account.isSignedIn) {
+      guard studio.account.isSignedIn else { return }
+      await load()
+    }
+  }
+}

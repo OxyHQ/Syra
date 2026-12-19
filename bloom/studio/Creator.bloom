@@ -1,0 +1,183 @@
+import Routes
+import SyraKit
+
+struct CreatorPage: View {
+  let title: String
+  let content: View
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: .lg) {
+        SyraToolbar(session: studio, title: title)
+        AccountGate(session: studio, title: "Syra Studio") { content }
+      }
+      .padding(.lg)
+      .frame(width: .full, maxWidth: "640")
+      .alignSelf(.center)
+    }
+    .documentTitle("\(title) · Syra Studio")
+    .documentMeta("robots", "noindex")
+  }
+}
+
+/// A write runs only on a press. In particular, never retry a lost response
+/// to a create automatically.
+struct CreatorForm: View {
+  let path: String
+  let action: String
+  let kind: String
+  @State private var name = ""
+  @State private var details = ""
+  @State private var release = ""
+  @State private var recordLabel = ""
+  @State private var albumType = "album"
+  @State private var coverId = ""
+  @State private var author = ""
+  @State private var language = "en"
+  @State private var categories = ""
+  @State private var serial = false
+  @State private var explicit = false
+  @State private var generated = false
+  @State private var visibility = "private"
+  @State private var status = ""
+  @State private var busy = false
+
+  func artwork() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      if let id = try await chooseArtwork(studio) {
+        guard validKey(id) else {
+          status = "Cover upload failed."
+          return
+        }
+        coverId = id
+        status = ""
+      }
+    } catch { status = "Cover upload failed." }
+  }
+
+  func submit() async {
+    guard !busy, !name.trimmed().isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    let client = studio.client()
+    let title = String.encode(name.trimmed())
+    let text = String.encode(details.trimmed())
+    var fields: [String: JSONValue] = [:]
+    do {
+      if kind == "album" {
+        let artist = payload(try await client.get("artists/me", as: JSONValue.self))
+        guard let id = artist["id"]?.string, validKey(id), artist["uploadsDisabled"]?.bool !=
+          true else {
+          status = "This artist cannot upload music."
+          return
+        }
+        guard !coverId.isEmpty, !release.trimmed().isEmpty else {
+          status = "Select cover art and a release date for your artist profile."
+          return
+        }
+        fields = [
+          "title": title,
+          "artistId": String.encode(id),
+          "coverArt": String.encode(coverId),
+          "releaseDate": String.encode(release.trimmed()),
+          "type": String.encode(albumType),
+          "isExplicit": Bool.encode(explicit),
+        ]
+        if !recordLabel.trimmed().isEmpty { fields["label"] = String.encode(recordLabel.trimmed()) }
+      } else if kind == "artist" {
+        fields = ["name": title, "bio": text]
+      } else {
+        fields = [
+          "title": title,
+          "description": text,
+          "visibility": String.encode(visibility),
+          "type": String.encode(serial ? "serial" : "episodic"),
+          "explicit": Bool.encode(explicit),
+          "aiGenerated": Bool.encode(generated),
+        ]
+        if !author.trimmed().isEmpty { fields["author"] = String.encode(author.trimmed()) }
+        if !language.trimmed().isEmpty { fields["language"] = String.encode(language.trimmed()) }
+      }
+      if kind != "album" && !coverId.isEmpty { fields["image"] = String.encode(coverId) }
+      if let names = commaList(categories) {
+        let key = kind == "show" ? "categories" : kind == "artist" ? "genres" : "genre"
+        fields[key] = names
+      }
+      let response = try await client.send(.post, path, json: jsonObject(fields))
+      let result = payload(try response.json())
+      if kind == "show" {
+        guard let id = result["id"]?.string, validKey(id) else {
+          status = "Could not confirm creation. Check Studio before retrying."
+          return
+        }
+        replace(href: "/podcasts/\(percentEncoded(id))")
+      } else {
+        replace(href: "/music")
+      }
+    } catch { status = "Could not confirm the change. Check Studio before retrying." }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .md) {
+      TextField(
+        $name,
+        kind == "artist" ? "Artist name" : String(
+          localized: "syra.common.title",
+          defaultValue: "Title",
+        ),
+      )
+      .disabled(busy)
+      if kind == "album" {
+        TextField($release, "Release date (YYYY-MM-DD)").disabled(busy)
+        TextField($recordLabel, "Record label").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Text("Release type").font(.headline)
+        ForEach(["album", "single", "ep", "compilation"]) {
+          option in
+          Button(albumType == option ? "✓ \(option)" : option)
+          .style(.subtle)
+          .disabled(busy || albumType == option)
+          .onPress { albumType = option }
+        }
+      } else {
+        TextField($details, kind == "artist" ? "Bio" : "Description").disabled(busy)
+      }
+      if kind == "show" {
+        TextField($author, "Author").disabled(busy)
+        TextField($language, "Language code").disabled(busy)
+        TextField($categories, "Categories separated by commas").disabled(busy)
+        Toggle($serial).label("Serial show").disabled(busy)
+        Toggle($explicit).label("Explicit content").disabled(busy)
+        Toggle($generated).label("AI-generated content").disabled(busy)
+        Text("Who can listen?").font(.headline)
+        ForEach(["private", "unlisted", "public"]) {
+          value in
+          Button(value == visibility ? "✓ \(value)" : value)
+          .style(.subtle)
+          .disabled(busy || value == visibility)
+          .onPress { visibility = value }
+        }
+        if visibility == "public" {
+          Text("Anyone can find and listen to this podcast.")
+        } else if visibility == "unlisted" {
+          Text("Anyone with the link can listen.")
+        } else {
+          Text("Only you can listen.")
+        }
+      } else {
+        TextField($categories, "Genres separated by commas").disabled(busy)
+      }
+      Button(coverId.isEmpty ? "Choose cover art" : "Replace cover art")
+      .style(.subtle)
+      .disabled(busy)
+      .onPress { task { await artwork() } }
+      if !coverId.isEmpty { Text("Cover uploaded").liveRegion(.polite) }
+      Button(kind == "show" ? "Create \(visibility) podcast" : action)
+      .disabled(busy || name.trimmed().isEmpty)
+      .onPress { task { await submit() } }
+      if !status.isEmpty { Text(status).liveRegion(.polite) }
+    }
+  }
+}

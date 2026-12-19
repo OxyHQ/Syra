@@ -1,0 +1,19 @@
+import Routes
+import SyraKit
+
+struct LikedScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.library.title", defaultValue: "Your library")) {
+      AccountGate(
+        session: syra,
+        title: String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"),
+      ) {
+        Shelf(
+          title: String(localized: "syra.library.likedSongs", defaultValue: "Liked songs"),
+          path: "library/tracks",
+          kind: .track,
+        )
+      }
+    }
+  }
+}

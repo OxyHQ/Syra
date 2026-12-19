@@ -1,0 +1,91 @@
+import SyraKit
+
+/// Podcasting 2.0 links belong to a publisher. Only load chapters on
+/// request, with a fresh HTTP client that never gets Oxy credentials.
+struct EpisodeExtras: View {
+  let episode: Media
+  let data: JSONValue
+  @State private var busy = false
+  @State private var failed = false
+  @State private var chapters: [JSONValue] = []
+
+  func external(_ value: JSONValue?) -> URL? {
+    guard let text = value?["url"]?.string, let url = URL.parse(text), url.scheme ==
+      "https", !url.host.isEmpty else { return none }
+    return url
+  }
+
+  func load(_ url: URL) async {
+    guard !busy else { return }
+    busy = true
+    failed = false
+    defer { busy = false }
+    do {
+      let response = try await HTTPClient(baseURL: url).get("", as: JSONValue.self)
+      let rows = (response["chapters"]?.array ?? []).filter { row in
+        let time = row["startTime"]?.number ?? -1.0
+        return time.isFinite &&
+          time >= 0.0 &&
+          time < 2147483647.0 &&
+          (episode.duration <= 0.0 || time < episode.duration)
+      }
+      chapters = rows
+      failed = rows.isEmpty
+    } catch { failed = true }
+  }
+
+  func seek(_ seconds: Double) {
+    let playback = Playback.shared
+    if playback.current?.kind == .episode &&
+      playback.current?.id == episode.id, let active = playback.player {
+      active.seek(to: seconds)
+      active.play()
+    } else {
+      task { await playback.play([episode], at: 0, start: seconds, resume: false) }
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .sm) {
+      if let url = external(data["chapters"]) {
+        if chapters.isEmpty {
+          Button(String(localized: "syra.episode.chapters", defaultValue: "Chapters"))
+          .style(.subtle)
+          .disabled(busy)
+          .onPress { task { await load(url) } }
+          if busy { ProgressView().label(String.common(.loading)) }
+          if failed {
+            Text(String(localized: "syra.state.no_results", defaultValue: "No results"))
+            .liveRegion(.polite)
+          }
+        } else {
+          Text(String(localized: "syra.episode.chapters", defaultValue: "Chapters")).font(.headline)
+          ForEach(chapters) {
+            row in
+            if let start = row["startTime"]?.number {
+              Button(
+                "\(playbackTime(start)) · \(row["title"]?.string ?? String(localized: "syra.episode.untitledChapter", defaultValue: "Untitled chapter"))",
+              )
+              .style(.plain)
+              .onPress { seek(start) }
+            }
+          }
+        }
+      }
+      ForEach(data["transcripts"]?.array ?? []) {
+        row in
+        if let link = external(row) {
+          if let language = row["language"]?.string {
+            Text(
+              "\(String(localized: "syra.episode.transcript", defaultValue: "Transcript")) (\(language))",
+            )
+            .link(link.absoluteString)
+          } else {
+            Text(String(localized: "syra.episode.viewTranscript", defaultValue: "View transcript"))
+            .link(link.absoluteString)
+          }
+        }
+      }
+    }
+  }
+}

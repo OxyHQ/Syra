@@ -1,0 +1,34 @@
+import OxyHost
+import Routes
+
+struct SettingsScreen: View {
+  var body: some View {
+    Page(title: String(localized: "syra.settings.title", defaultValue: "Settings")) {
+      if syra.account.isSignedIn {
+        Button(String(localized: "syra.settings.account.manage", defaultValue: "Manage account"))
+        .onPress { syra.account.openMenu() }
+        Button(String(localized: "syra.settings.logOut", defaultValue: "Sign out"))
+        .style(.subtle)
+        .onPress { task { await syra.account.signOut() } }
+      } else {
+        Button(String(localized: "syra.common.signIn", defaultValue: "Sign in"))
+        .onPress { syra.account.openSignIn() }
+      }
+      InterfacePreferences()
+      if syra.account.isSignedIn { ProfilePrivacy() }
+      Button(String(localized: "syra.listener.queue", defaultValue: "Queue"))
+      .style(.plain)
+      .onPress { push(href: "/library/queue") }
+      Text("Syra Studio").link("https://studio.syra.fm/")
+      Text(String(localized: "syra.settings.about.terms", defaultValue: "Terms of Service"))
+      .link("https://oxy.so/transparency/legal/terms/")
+      Text(String(localized: "syra.settings.about.privacyPolicy", defaultValue: "Privacy Policy"))
+      .link("https://oxy.so/transparency/legal/privacy/")
+      Button(
+        String(localized: "syra.copyright.title", defaultValue: "Report copyright infringement"),
+      )
+      .style(.plain)
+      .onPress { push(href: "/copyright/report") }
+    }
+  }
+}

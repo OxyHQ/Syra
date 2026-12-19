@@ -1,0 +1,317 @@
+import MediaParts
+import OxyHost
+import Routes
+import SyraKit
+
+/// Keep the decoder above the router. A delayed response may never replace a newer
+/// selection, or start sound after the signed-in listener has changed.
+@MainActor
+@Observable
+final class Playback {
+  static let shared = Playback()
+  var player: VideoPlayer? = none
+  var items: [Media] = []
+  var index = 0
+  var order: [Int] = []
+  private var playingQueue = false
+  private var updatingPosition = false
+
+  var queuePending: Bool {
+    resolving || updatingPosition
+  }
+
+  func ownsQueue(_ saved: SavedQueue) -> Bool {
+    guard playingQueue, items.count == saved.items.count else { return false }
+    for i in 0..<items.count {
+      if items[i].id != saved.items[i].id || items[i].kind != saved.items[i].kind { return false }
+    }
+    return true
+  }
+
+  /// A successful edit moves the cursor with the same occurrence. Keep the
+  /// running decoder and its playhead, even when another row has the same id.
+  func acceptEdit(_ before: SavedQueue, after: SavedQueue) {
+    guard ownsQueue(before), !queuePending, after.current >= 0, after.current
+      < after.items.count, after.items[after.current].id ==
+      current?.id, after.items[after.current].kind == current?.kind else { return }
+    items = after.items
+    index = after.current
+    order = playbackOrder(items.count, startingAt: index, shuffle: shuffle)
+  }
+  var shuffle = false
+  var repeatMode = "off"
+
+  var cursor: Int {
+    order.firstIndex(where: { $0 == index }) ?? 0
+  }
+  var hasNext: Bool {
+    cursor + 1 < order.count || canLoop
+  }
+  var canLoop: Bool {
+    repeatMode == "all" && !items.isEmpty && current?.kind != .episode
+  }
+
+  func restoreModes() {
+    let prefs = accountStore("syra.playback", AccountScope.shared.key)
+    shuffle = prefs.bool("shuffle") ?? false
+    repeatMode = prefs.string("repeat") ?? "off"
+  }
+
+  func cycleRepeat() {
+    repeatMode = repeatMode == "off" ? "all" : repeatMode == "all" ? "one" : "off"
+    accountStore("syra.playback", AccountScope.shared.key).set(repeatMode, for: "repeat")
+  }
+
+  func toggleShuffle() {
+    shuffle = !shuffle
+    accountStore("syra.playback", AccountScope.shared.key).setBool(shuffle, for: "shuffle")
+    order = playbackOrder(
+      items.count,
+      startingAt: index,
+      shuffle: shuffle && current?.kind != .episode,
+    )
+  }
+  var notice = ""
+  var resolving = false
+  private var attempt = 0
+  @ObservationIgnored private var lastSave = 0.0
+  @ObservationIgnored private var recorded = false
+
+  /// Capture the client and playhead together. An account switch discards pending
+  /// requests and never writes the outgoing position under the next identity.
+  func save(completed: Bool = false) {
+    guard syra.account.isSignedIn, let item = current, item.kind ==
+      .episode, let active = player, active.currentTime > 0.0 else { return }
+    let client = syra.client()
+    let seconds = active.currentTime
+    let duration = active.duration > 0.0 ? active.duration : item.duration
+    lastSave = seconds
+    var info = [
+      "positionSec": Double.encode(seconds),
+      "completed": Bool.encode(completed || (duration > 0.0 && seconds >= duration - 30.0)),
+    ]
+    if duration > 0.0 { info["durationSec"] = Double.encode(duration) }
+    let body = jsonObject(info)
+    task { _ = try? await client.send(.put, "episodes/\(item.id)/progress", json: body) }
+  }
+
+  func tick(_ id: String, seconds: Double) {
+    guard let item = current, item.id == id, player?.isPlaying ==
+      true, syra.account.isSignedIn else { return }
+    if item.kind == .episode && (seconds - lastSave >= 12.0 || lastSave > seconds + 12.0) { save() }
+    if item.kind == .track && seconds > 0.0 && !recorded {
+      recorded = true
+      let client = syra.client()
+      let body = jsonObject(["trackId": String.encode(id)])
+      task { _ = try? await client.send(.post, "library/recently-played", json: body) }
+    }
+  }
+
+  var current: Media? {
+    index >= 0 && index < items.count ? items[index] : none
+  }
+
+  func reset() {
+    attempt += 1
+    player?.pause()
+    player?.keepAlive(false)
+    player = none
+    items = []
+    order = []
+    playingQueue = false
+    updatingPosition = false
+    restoreModes()
+    resolving = false
+    index = 0
+    notice = ""
+  }
+
+  func play(
+    _ list: [Media],
+    at position: Int,
+    start: Double = 0.0,
+    continuing: Bool = false,
+    fromQueue: Bool = false,
+    resume: Bool = true,
+  ) async {
+    guard position >= 0, position < list.count else { return }
+    let item = list[position]
+    guard let path = item.stream else { return }
+    if !syra.account.isSignedIn && item.enclosure == none {
+      syra.account.openSignIn()
+      return
+    }
+    AudioSession.shared.setMuted(false)
+    attempt += 1
+    updatingPosition = false
+    let requested = attempt
+    let owner = AccountScope.shared.key
+    notice = ""
+    resolving = true
+    do {
+      let address: String
+      if let external = item.enclosure {
+        address = external
+      } else {
+        let reply = try await syra.client().get(path, as: JSONValue.self)
+        address = payload(reply)["url"]?.string ?? ""
+      }
+      guard requested == attempt, owner == AccountScope.shared.key else { return }
+      resolving = false
+      guard !address.isEmpty, let source = URL.resolve(
+        address,
+        against: syra.base,
+      ), source.scheme == "https" || (source.scheme == "http" && source.host == "localhost") else {
+        notice = "Invalid audio address"
+        return
+      }
+      if player?.isPlaying == true { save() }
+      player?.pause()
+      player?.keepAlive(false)
+      LiveSession.shared.leave()
+      let next = VideoPlayer(url: source)
+      if !continuing { playingQueue = fromQueue }
+      items = list
+      index = position
+      if !continuing || order.count != list.count {
+        order = playbackOrder(
+          list.count,
+          startingAt: position,
+          shuffle: shuffle && item.kind != .episode,
+        )
+      }
+      player = next
+      next.keepAlive(true)
+      recorded = false
+      lastSave = start > 0.0 || !resume ? start : item.resume
+      if lastSave > 0.0 { next.seek(to: lastSave) }
+      next.play()
+      if playingQueue && syra.account.isSignedIn {
+        updatingPosition = true
+        let body = jsonObject(["index": Int.encode(position)])
+        do { _ = try await syra.client().send(.put, "queue/current", json: body) } catch {
+          if requested == attempt && owner == AccountScope.shared.key {
+            notice = "Could not save the queue position."
+          }
+        }
+        if requested == attempt { updatingPosition = false }
+      }
+    } catch {
+      if requested == attempt && owner == AccountScope.shared.key {
+        resolving = false
+        notice = String(
+          localized: "syra.common.playbackFailed",
+          defaultValue: "Could not start playback",
+        )
+      }
+    }
+  }
+
+  func enqueue(_ track: Media, next: Bool) {
+    if current == none { return }
+    let at = next ? cursor + 1 : order.count
+    order.insert(items.count, at: at)
+    items.append(track)
+  }
+
+  func advance(_ delta: Int) {
+    guard !order.isEmpty else { return }
+    let at = cursor + delta
+    let target = at == order.count && canLoop ? 0 : at
+    guard target >= 0 && target < order.count else { return }
+    let next = order[target]
+    task { await play(items, at: next, continuing: true) }
+  }
+
+  func ended() {
+    save(completed: true)
+    if repeatMode == "one" && current?.kind != .episode {
+      player?.seek(to: 0.0)
+      player?.play()
+    } else {
+      advance(1)
+    }
+  }
+
+  func toggle() {
+    if player?.isPlaying == true {
+      save()
+      player?.pause()
+    } else {
+      player?.play()
+    }
+  }
+}
+
+struct PlayerBar: View {
+  private let playback = Playback.shared
+
+  var body: some View {
+    VStack(spacing: .xs) {
+      if playback.resolving { ProgressView().label("Loading audio") }
+      if !playback.notice.isEmpty { Text(playback.notice).liveRegion(.polite) }
+      if let item = playback.current, let player = playback.player {
+        PlayerControls(item: item, player: player)
+      }
+    }
+    .padding(.horizontal, .md)
+    .background(.surface)
+  }
+}
+
+struct PlayerControls: View {
+  let item: Media
+  let player: VideoPlayer
+  private let playback = Playback.shared
+  @State private var preview: Double? = none
+
+  var body: some View {
+    Group {
+      Video(player: player)
+      .controls(.hidden)
+      .allowsPictureInPicture(false)
+      .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
+      .onTimeUpdate { seconds in playback.tick(item.id, seconds: seconds) }
+      .onEnded { playback.ended() }
+      .frame(height: .none)
+      .accessibilityHidden(true)
+      HStack(alignment: .center) {
+        Button(Icon(.skipBack))
+        .style(.plain)
+        .iconOnly()
+        .label(String(localized: "syra.common.previous", defaultValue: "Previous"))
+        .disabled(playback.cursor == 0)
+        .onPress { playback.advance(-1) }
+        MiniPlayer(
+          title: item.title,
+          subtitle: item.byline,
+          artwork: item.artwork,
+          playing: player.isPlaying,
+          onPlayPause: { playback.toggle() },
+          onNext: playback.hasNext ? { playback.advance(1) } : none,
+          onExpand: { push(href: item.path) },
+          playLabel: String(localized: "syra.listener.play", defaultValue: "Play"),
+          pauseLabel: String(localized: "syra.listener.pause", defaultValue: "Pause"),
+          nextLabel: String(localized: "syra.common.nextTrack", defaultValue: "Next track"),
+        )
+        .flex("1")
+        .shrink(.normal)
+      }
+      if player.duration.isFinite && player.duration > 0.0 {
+        Slider(
+          Binding(get: preview ?? player.currentTime, set: { value in preview = value }),
+          "\(playbackTime(preview ?? player.currentTime)) / \(playbackTime(player.duration))",
+        )
+        .bounds(0.0, player.duration)
+        .label(String(localized: "syra.settings.groups.playback", defaultValue: "Playback"))
+        .showsValue(false)
+        .step(1.0)
+        .valueFormat { value in playbackTime(value) }
+        .onCommit { value in
+          preview = none
+          player.seek(to: value)
+        }
+      }
+    }
+  }
+}

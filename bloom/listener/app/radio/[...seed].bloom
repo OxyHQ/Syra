@@ -1,0 +1,15 @@
+import SyraKit
+
+struct RadioScreen: View {
+  let seed: [String]
+
+  var body: some View {
+    Page(title: String(localized: "syra.radio.label", defaultValue: "Radio")) {
+      if let query = stationQuery(seed) {
+        Shelf(title: "Up next", path: "radio", kind: .track, query: query)
+      } else {
+        EmptyState("Invalid station")
+      }
+    }
+  }
+}

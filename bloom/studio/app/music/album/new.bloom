@@ -1,0 +1,9 @@
+import SyraKit
+
+struct NewAlbumScreen: View {
+  var body: some View {
+    CreatorPage(title: "New album") {
+      CreatorForm(path: "albums", action: "Create album", kind: "album")
+    }
+  }
+}
