@@ -162,6 +162,7 @@ const song = { id: 'same', title: 'Queue song', artistName: 'Local radio', isAva
 const upload = { ...song, kind: 'upload', title: 'Queue upload' };
 const positions = [];
 const writes = [];
+const historyReaders = new Set();
 let edit;
 let trackReads = 0;
 let release;
@@ -189,6 +190,13 @@ async function route(request) {
     assert.ok(!auth && method === 'GET' && Object.hasOwn(accounts, user));
     if (user === 'second') secondSeen = true;
     return Response.json({ nonce: accounts[user] });
+  }
+  // Recommendations reloads the current account's history after a switch.
+  // This is a read. Keep the playback POST under the first-account-only guard below.
+  if (method === 'GET' && pathname === '/api/library/recently-played') {
+    assert.equal(who, secondSeen ? 'second' : 'first');
+    historyReaders.add(who);
+    return Response.json({ tracks: [] });
   }
   if (pathname.startsWith('/oxy/')) return new Response(null, { status: 404 });
   if (
@@ -350,10 +358,14 @@ try {
   console.log('PASS system Next after moving duplicate from 2 to 1 plays the upload at 2');
   await find(/^Delay song$/, true);
   await until(() => trackReads === 2, 'No held request');
+  const clears = (await getTrace()).match(/Output cleared/g)?.length ?? 0;
   await find(/^Test B$/, true);
   await find(/second .*row 0/);
   assert.ok(secondSeen);
-  assert.ok((await getTrace()).includes('Output cleared'));
+  assert.ok(((await getTrace()).match(/Output cleared/g)?.length ?? 0) > clears);
+  await until(() => historyReaders.has('second'), 'No read under the new account');
+  assert.deepEqual([...historyReaders], ['first', 'second']);
+  console.log('PASS both account history reads used the matching identity');
   const count = writes.length;
   release();
   await until(() => responded, 'Resolution was never released');
