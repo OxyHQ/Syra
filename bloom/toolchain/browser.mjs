@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { listener, studio, catalog, track, podcast, episodes, harness } from './fixtures.mjs';
 import { listenerLayout } from './listener.mjs';
 import { authenticated } from './authenticated.mjs';
+import { playbackParity } from './playback.mjs';
 const longTitle = 'A long episode title that must leave room for playback controls';
 const responses = {
   '/api/podcasts/show': {
@@ -186,6 +187,7 @@ try {
   console.log('PASS fallback in a lazy Oxy account panel');
   await listenerLayout(browser);
   await authenticated(browser);
+  await playbackParity(browser);
   await startup(browser, listener, false);
   await startup(browser, studio, false);
   await startup(browser, listener, true);

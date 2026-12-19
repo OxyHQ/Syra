@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { listener, studio, track, podcast, harness, waveform } from './fixtures.mjs';
 
-export function returningDevice(now = Date.now()) {
-  const user = { id: 'fixture', username: 'listener', name: { displayName: 'Listener' } };
+export function returningDevice(now = Date.now(), id = 'fixture') {
+  const user = { id, username: 'listener', name: { displayName: 'Listener' } };
   const claims = Buffer.from(
     JSON.stringify({ sub: user.id, exp: Math.floor(now / 1000) + 3600 }),
   ).toString('base64url');
