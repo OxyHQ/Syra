@@ -23,6 +23,8 @@ bun run smoke:bloom
 bun run check:web-bundle-budget
 ```
 
+The pinned compiler ships BloomUI. The Bun patch in `toolchain/patches` lets its MiniPlayer title shrink so a long episode name cannot displace Pause or Next. Drop this patch when the upstream component fixes the issue and the narrow playback test still passes. The web build excludes the optional Cloudflare analytics script from Bloom 2.8.0's startup retry logic. Keep the failed-entry and blocked-beacon tests when upgrading.
+
 The isolated toolchain installs from its own lock. Setup generates the home copy and the subset of strings used by the clients from the listener SEO and translation sources. Commit both locale directories and HomeAbout.bloom with their sources so the signing job can build from a clean checkout. CI checks for drift. The browser suite uses synthetic accounts and intercepts requests. Keep live services out of these tests.
 
 ## Web cutover checklist

@@ -21,7 +21,14 @@ function versionShell(dir) {
       .digest('hex');
     html = html.replaceAll(`"/${file}"`, `"/${file}?v=${digest.slice(0, 16)}"`);
   }
-  return html;
+  // Bloom 2.8.0 retries the whole document on any script error before mount.
+  // The Pages analytics beacon can be blocked even when every app module loads.
+  // Exclude only that optional resource from the generated boot guard, leaving
+  // failed application scripts, thrown errors and rejected promises intact.
+  return html.replace(
+    "t&&t.tagName==='SCRIPT')||",
+    "t&&t.tagName==='SCRIPT'&&!t.src.startsWith('https://static.cloudflareinsights.com/'))||",
+  );
 }
 
 // Fail the release if the route table and metadata diverge.

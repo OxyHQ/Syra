@@ -1,0 +1,13 @@
+diff --git a/ui/Sources/MediaParts/MiniPlayer.bloom b/ui/Sources/MediaParts/MiniPlayer.bloom
+--- a/ui/Sources/MediaParts/MiniPlayer.bloom
++++ b/ui/Sources/MediaParts/MiniPlayer.bloom
+@@ -30,7 +30,8 @@ public struct MiniPlayer: View {
+       if let open = onExpand {
+         Card { MiniPlayerNowPlaying(title: title, subtitle: subtitle, artwork: artwork) }
+         .style(.plain)
+-        .grow()
++        .flex("1")
++        .shrink(.normal)
+         .label(miniPlayerName(title, subtitle))
+         .onPress { open() }
+       } else {

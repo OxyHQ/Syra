@@ -6,6 +6,9 @@
     "@oxy.so/core": "7.93.0",
     "@oxy.so/services": "17.4.1"
   },
+  "patchedDependencies": {
+    "@oxy.so/bloom-language-compiler@2.8.0": "patches/mini-player-width.patch"
+  },
   "devDependencies": {
     "playwright-core": "1.62.0"
   }
