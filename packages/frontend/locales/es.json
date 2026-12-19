@@ -263,6 +263,9 @@
     "signedInFallback": "Sesión iniciada en Syra"
   },
   "home": {
+    "morning": "Buenos días",
+    "afternoon": "Buenas tardes",
+    "evening": "Buenas noches",
     "seo": {
       "title": "Syra - Música en streaming"
     },

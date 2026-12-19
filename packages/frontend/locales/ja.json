@@ -263,6 +263,9 @@
     "signedInFallback": "Signed in to Syra"
   },
   "home": {
+    "morning": "おはようございます",
+    "afternoon": "こんにちは",
+    "evening": "こんばんは",
     "seo": {
       "title": "Syra: music, podcasts and live audio rooms | Oxy"
     },

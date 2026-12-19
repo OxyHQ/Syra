@@ -4,7 +4,9 @@ import SyraKit
 struct HomeScreen: View {
   func greeting() -> String {
     let hour = Int(Date.now.formatted(.dateTime.hour(.defaultDigitsNoAMPM), locale: "en-GB")) ?? 12
-    return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+    if hour < 12 { return String(localized: "syra.home.morning", defaultValue: "Good morning") }
+    if hour < 18 { return String(localized: "syra.home.afternoon", defaultValue: "Good afternoon") }
+    return String(localized: "syra.home.evening", defaultValue: "Good evening")
   }
 
   var body: some View {

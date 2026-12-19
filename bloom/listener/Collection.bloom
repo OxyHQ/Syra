@@ -103,7 +103,8 @@ struct Page: View {
         content
       }
       .padding(.lg)
-      .frame(width: .full)
+      .frame(width: .full, maxWidth: "768")
+      .alignSelf(.center)
     }
     .documentTitle("\(title) · Syra")
   }

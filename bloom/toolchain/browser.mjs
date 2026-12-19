@@ -93,6 +93,11 @@ try {
         return { json: responses[path] ?? {} };
     },
   });
+  await spanish.page.goto(listener);
+  await spanish.page
+    .getByText(/^Buen(os días|as tardes|as noches)$/)
+    .first()
+    .waitFor();
   await spanish.page.goto(`${listener}/search?q=Forest`);
   await spanish.page
     .getByRole('button', { name: 'Reproducir Forest Rain', exact: true })

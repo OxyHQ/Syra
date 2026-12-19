@@ -11,7 +11,8 @@ struct CreatorPage: View {
         AccountGate(session: studio, title: "Syra Studio") { content }
       }
       .padding(.lg)
-      .frame(width: .full)
+      .frame(width: .full, maxWidth: "640")
+      .alignSelf(.center)
     }
     .documentTitle("\(title) · Syra Studio")
     .documentMeta("robots", "noindex")
