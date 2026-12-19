@@ -16,9 +16,7 @@ struct RootLayout: View {
       if let language = KeyValueStore(name: "syra.appearance").string("language") {
         Locale.prefer(Locale(identifier: language))
       }
-      #if os(web)
-      Browser.removeServedFrame()
-      #endif
+      removeListenerFrame()
       await syra.account.start()
       Playback.shared.restoreModes()
     }
