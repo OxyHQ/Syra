@@ -7,7 +7,7 @@ import SyraKit
 let syra = SyraSession(clientId: BuildConfig.clientId, api: BuildConfig.api)
 
 struct RootLayout: View {
-  private let appearance = theme
+  private let appearance = ListenerTheme.shared.appearance
   var body: some View {
     OxyAccountSheet(account: syra.account) { ListenerShell() }
     .colorPreset(.violet)
@@ -16,7 +16,7 @@ struct RootLayout: View {
       if let language = KeyValueStore(name: "syra.appearance").string("language") {
         Locale.prefer(Locale(identifier: language))
       }
-      Browser.removeServedFrame()
+      removeListenerFrame()
       await syra.account.start()
       Playback.shared.restoreModes()
     }

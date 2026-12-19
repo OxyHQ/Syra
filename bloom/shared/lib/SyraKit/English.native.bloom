@@ -1,0 +1,2 @@
+// OxyAccountUI compiles its EnglishText table into both native applications.
+func registerAccountEnglish() {}

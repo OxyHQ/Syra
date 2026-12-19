@@ -10,6 +10,7 @@
     "url": "https://syra.fm",
     "platforms": {
       "android": 26,
+      "ios": 17,
       "web": true
     },
     "permissions": [

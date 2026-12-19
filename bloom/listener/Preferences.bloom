@@ -3,17 +3,21 @@ import SyraKit
 
 /// Keep Syra's dark default on a fresh install. An explicit choice of System
 /// follows the OS instead and survives the next launch.
-func listenerAppearance() -> Appearance {
-  let store = KeyValueStore(name: "syra.appearance")
-  let appearance = Appearance(store: store)
-  if store.string("mode") == none { appearance.setMode(.dark) }
-  return appearance
+@MainActor
+final class ListenerTheme {
+  static let shared = ListenerTheme()
+  let appearance: Appearance
+
+  init() {
+    let store = KeyValueStore(name: "syra.appearance")
+    let appearance = Appearance(store: store)
+    if store.string("mode") == none { appearance.setMode(.dark) }
+    self.appearance = appearance
+  }
 }
 
-let theme = listenerAppearance()
-
 struct InterfacePreferences: View {
-  private let appearance = theme
+  private let appearance = ListenerTheme.shared.appearance
   @State private var languagesOpen = false
 
   func languageName(_ tag: String) -> String {
