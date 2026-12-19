@@ -38,6 +38,7 @@ final class Playback {
     index = after.current
     order = playbackOrder(items.count, startingAt: index, shuffle: shuffle)
   }
+  var showQueue = false
   var shuffle = false
   var repeatMode = "off"
 
@@ -116,6 +117,7 @@ final class Playback {
     player?.pause()
     player?.keepAlive(false)
     player = none
+    showQueue = false
     items = []
     order = []
     playingQueue = false
@@ -254,7 +256,9 @@ struct PlayerBar: View {
         PlayerControls(item: item, player: player)
       }
     }
-    .padding(.horizontal, .md)
+    .padding(.horizontal, .lg)
+    .padding(.bottom, playback.current == none ? .none : .sm)
+    .frame(width: .full)
     .background(.surface)
   }
 }
@@ -275,7 +279,7 @@ struct PlayerControls: View {
       .onEnded { playback.ended() }
       .frame(height: .none)
       .accessibilityHidden(true)
-      HStack(alignment: .center) {
+      HStack(alignment: .center, spacing: .sm) {
         Button(Icon(.skipBack))
         .style(.plain)
         .iconOnly()
@@ -296,22 +300,57 @@ struct PlayerControls: View {
         )
         .flex("1")
         .shrink(.normal)
-      }
-      if player.duration.isFinite && player.duration > 0.0 {
-        Slider(
-          Binding(get: preview ?? player.currentTime, set: { value in preview = value }),
-          "\(playbackTime(preview ?? player.currentTime)) / \(playbackTime(player.duration))",
-        )
-        .bounds(0.0, player.duration)
-        .label(String(localized: "syra.settings.groups.playback", defaultValue: "Playback"))
-        .showsValue(false)
-        .step(1.0)
-        .valueFormat { value in playbackTime(value) }
-        .onCommit { value in
-          preview = none
-          player.seek(to: value)
+        if Viewport.shared.wide {
+          if player.duration.isFinite && player.duration > 0.0 {
+            progress().flex("1").shrink(.normal)
+          }
+          Button(Icon(.shuffle))
+          .iconOnly()
+          .style(.plain)
+          .label(String(localized: "syra.listener.shuffleQueue", defaultValue: "Shuffle"))
+          .accessibilityState(selected: playback.shuffle)
+          .onPress { playback.toggleShuffle() }
+          Button(Icon(.repeat))
+          .iconOnly()
+          .style(.plain)
+          .label(String(localized: "syra.listener.repeat", defaultValue: "Repeat"))
+          .accessibilityState(selected: playback.repeatMode != "off")
+          .onPress { playback.cycleRepeat() }
+          Button(Icon(.playList))
+          .iconOnly()
+          .style(.plain)
+          .label(String(localized: "syra.listener.queue", defaultValue: "Queue"))
+          .accessibilityState(selected: playback.showQueue)
+          .onPress { playback.showQueue = !playback.showQueue }
         }
       }
+      .frame(width: .full)
+      .padding(.top, .sm)
+      if !Viewport.shared.wide && player.duration.isFinite && player.duration > 0.0 { progress() }
     }
+  }
+
+  func progress() -> View {
+    HStack(alignment: .center, spacing: .md) {
+      Text("\(playbackTime(preview ?? player.currentTime)) / \(playbackTime(player.duration))")
+      .font(.caption1)
+      .foreground(.muted)
+      Slider(Binding(get: preview ?? player.currentTime, set: { value in preview = value }))
+      .bounds(0.0, player.duration)
+      .label(String(localized: "syra.settings.groups.playback", defaultValue: "Playback"))
+      .trackTint(.input)
+      .showsValue(false)
+      .step(1.0)
+      .valueFormat { value in playbackTime(value) }
+      .onCommit { value in
+        preview = none
+        player.seek(to: value)
+      }
+      .flex("1")
+      .shrink(.normal)
+      // A web toolbar lets the pointer through its non-button content.
+      .when(.web) { v in v.allowsHitTesting(true) }
+    }
+    .frame(width: .full)
   }
 }

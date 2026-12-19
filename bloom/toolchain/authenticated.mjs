@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { listener, studio, track, podcast, harness, waveform } from './fixtures.mjs';
 
-// Start from a returning device in a fresh browser profile, using the real Oxy boot path.
-// These short-lived fixture values exist only in the intercepted browser context.
-export async function authenticated(browser) {
+export function returningDevice() {
   const user = { id: 'fixture', username: 'listener', name: { displayName: 'Listener' } };
   const claims = Buffer.from(
     JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 }),
@@ -28,6 +26,13 @@ export async function authenticated(browser) {
       ],
     })),
   };
+  return { user, storageState, nonce, expiresAt };
+}
+
+// Start from a returning device in a fresh browser profile, using the real Oxy boot path.
+// These short-lived fixture values exist only in the intercepted browser context.
+export async function authenticated(browser) {
+  const { user, storageState, nonce, expiresAt } = returningDevice();
   const episode = {
     id: 'episode',
     title: 'First episode',

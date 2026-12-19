@@ -7,6 +7,7 @@ struct BrowseScreen: View {
         title: String(localized: "syra.common.tracks", defaultValue: "Tracks"),
         path: "tracks",
         kind: .track,
+        columns: 3,
       )
       Shelf(
         title: String(localized: "syra.common.albums", defaultValue: "Albums"),

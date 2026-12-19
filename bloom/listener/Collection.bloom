@@ -1,31 +1,47 @@
+import MediaParts
+import OxyAccountSheet
+import OxyHost
 import Routes
 import SyraKit
 
 struct TrackList: View {
   let items: [Media]
 
+  var columns: Int = 1
+  var numbered: Bool = false
+
   var body: some View {
-    Group {
-      ForEach(items) {
-        item in
+    Grid {
+      for index in 0..<items.count {
+        let item = items[index]
         HStack(alignment: .center, spacing: .sm) {
-          Card { MediaLabel(item: item) }
+          if numbered { Text("\(index + 1)").font(.caption1).foreground(.muted) }
+          Card {
+            if numbered {
+              Text(item.title).font(.headline).lines(1)
+            } else {
+              MediaLabel(item: item)
+            }
+          }
           .style(.plain)
           .label("\(item.title) \(item.byline)")
-          .grow()
+          .flex("1")
+          .shrink(.normal)
           .onPress {
             if item.kind == .upload {
-              if let at = items.firstIndex(where: { $0.kind == item.kind && $0.id == item.id }) {
-                task { await Playback.shared.play(items, at: at) }
-              }
+              task { await Playback.shared.play(items, at: index) }
             } else {
               push(href: item.path)
             }
+          }
+          if item.duration > 0.0 {
+            Text(playbackTime(item.duration)).font(.caption1).foreground(.muted)
           }
           if item.stream != none {
             Button(Icon(.play))
             .iconOnly()
             .shape(.circle)
+            .style(.plain)
             .label(
               String(
                 localized: "syra.common.playItem",
@@ -33,16 +49,17 @@ struct TrackList: View {
                 defaultValue: "Play {title}",
               ),
             )
-            .onPress {
-              if let at = items.firstIndex(where: { $0.kind == item.kind && $0.id == item.id }) {
-                task { await Playback.shared.play(items, at: at) }
-              }
-            }
+            .onPress { task { await Playback.shared.play(items, at: index) } }
           }
         }
         .frame(width: .full)
+        .id("\(index)-\(item.id)")
       }
     }
+    .columns(columns)
+    .minCellWidth("320")
+    .spacing(.md)
+    .frame(width: .full)
   }
 }
 
@@ -51,6 +68,9 @@ struct Shelf: View {
   let path: String
   let kind: Kind
   var query: [String: String] = [:]
+  var columns: Int = 1
+  var numbered: Bool = false
+  var optional: Bool = false
   @State private var items: [Media] = []
   @State private var loading = true
   @State private var failed = false
@@ -70,21 +90,36 @@ struct Shelf: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .md) {
-      Text(title).font(.title2)
+      if loading || failed || (items.isEmpty && !optional) {
+        MediaShelfHeader(title: title, inset: 0.0)
+      }
       if loading {
-        ProgressView().label(String.common(.loading))
+        ShelfPlaceholder()
       } else if failed {
-        EmptyState("Could not load \(title)")
+        EmptyState(
+          String(
+            localized: "syra.common.retryHint",
+            defaultValue: "Check your connection and try again.",
+          ),
+        )
         .action(Button(String.common(.retry)).onPress { task { await load() } })
       } else if items.isEmpty {
-        Text(String(localized: "syra.state.empty_state", defaultValue: "Nothing to show"))
-        .foreground(.muted)
-      } else {
-        if kind == .album || kind == .artist || kind == .podcast {
-          Covers(items: items)
-        } else {
-          TrackList(items: items)
+        if !optional {
+          Text(String(localized: "syra.state.empty_state", defaultValue: "Nothing to show"))
+          .foreground(.muted)
         }
+      } else if kind == .album || kind == .artist || kind == .podcast || kind == .playlist {
+        Covers(title: title, items: items)
+      } else {
+        MediaShelfHeader(
+          title: title,
+          action: numbered ? MediaShelfAction(
+            label: String(localized: "syra.listener.play", defaultValue: "Play"),
+            onPress: { task { await Playback.shared.play(items, at: 0) } },
+          ) : none,
+          inset: 0.0,
+        )
+        TrackList(items: items, columns: columns, numbered: numbered)
       }
     }
     .frame(width: .full)
@@ -94,18 +129,71 @@ struct Shelf: View {
 
 struct Page: View {
   let title: String
+  var large: Bool = true
+  var home: Bool = false
   let content: View
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: .lg) {
-        SyraToolbar(session: syra, title: title)
-        content
-      }
+      VStack(alignment: .leading, spacing: .xxl) { content }
       .padding(.lg)
-      .frame(width: .full, maxWidth: "768")
+      .when(.lg) { v in v.padding(.horizontal, .xxl) }
+      .frame(width: .full)
       .alignSelf(.center)
     }
-    .documentTitle("\(title) · Syra")
+    .topToolbar(
+      TopToolbar(title)
+        .titleDisplay(large ? .large : .inline)
+        .scrollEdge(.softToolbar)
+        .toolbarLeading {
+          if home && !Viewport.shared.wide {
+            Image("syra-mark").frame(width: "28", height: "28").label("Syra")
+          }
+        }
+        .toolbar {
+          if home && !Viewport.shared.wide {
+            Button(Icon(.compass3))
+            .iconOnly()
+            .label(String(localized: "syra.search.browse", defaultValue: "Browse"))
+            .onPress { push(href: "/browse") }
+            Button(Icon(.settings))
+            .iconOnly()
+            .label(String(localized: "syra.settings.title", defaultValue: "Settings"))
+            .onPress { push(href: "/settings") }
+          }
+          if syra.account.isSignedIn || syra.account.phase == OxyAccountPhase.resolving {
+            ProfileButton(account: syra.account, expanded: false)
+          } else {
+            Button(String(localized: "syra.common.signIn", defaultValue: "Sign in"))
+            .style(.subtle)
+            .onPress { syra.account.openSignIn() }
+          }
+        },
+    )
+    .documentTitle(home ? "Syra" : "\(title) · Syra")
+  }
+}
+
+struct ShelfPlaceholder: View {
+  var body: some View {
+    Grid {
+      for index in 0..<3 {
+        HStack(alignment: .center, spacing: .md) {
+          Skeleton("box").frame(width: "48", height: "48").corner(.sm)
+          VStack(alignment: .leading, spacing: .sm) {
+            Skeleton("text").frame(width: "70%", height: .lg)
+            Skeleton("text").frame(width: "40%", height: .md)
+          }
+          .grow()
+        }
+        .id("\(index)")
+      }
+    }
+    .minCellWidth("320")
+    .columns(3)
+    .spacing(.md)
+    .frame(width: .full)
+    .accessibilityState(busy: true)
+    .label(String.common(.loading))
   }
 }

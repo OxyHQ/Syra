@@ -10,23 +10,15 @@ struct HomeScreen: View {
   }
 
   var body: some View {
-    Page(title: "Syra") {
-      Text(greeting()).font(.display4).weight(.bold)
-      HStack(spacing: .sm) {
-        Button(String(localized: "syra.search.browse", defaultValue: "Browse"))
-        .style(.subtle)
-        .onPress { push(href: "/browse") }
-        Button(String(localized: "syra.settings.title", defaultValue: "Settings"))
-        .style(.subtle)
-        .onPress { push(href: "/settings") }
-      }
-      JumpBackIn()
+    Page(title: greeting(), home: true) {
       Recommendations()
+      JumpBackIn()
       Shelf(
         title: String(localized: "syra.common.popularTracks", defaultValue: "Popular tracks"),
         path: "browse/popular/tracks",
         kind: .track,
-        query: ["limit": "20"],
+        query: ["limit": "12"],
+        columns: 3,
       )
       Shelf(
         title: String(
@@ -36,6 +28,7 @@ struct HomeScreen: View {
         path: "browse/popular/albums",
         kind: .album,
         query: ["limit": "8"],
+        optional: true,
       )
       Shelf(
         title: String(
@@ -45,12 +38,14 @@ struct HomeScreen: View {
         path: "browse/popular/artists",
         kind: .artist,
         query: ["limit": "8"],
+        optional: true,
       )
       Shelf(
         title: String(localized: "syra.common.podcasts", defaultValue: "Podcasts"),
         path: "podcasts",
         kind: .podcast,
         query: ["limit": "12"],
+        optional: true,
       )
       HomeAbout()
     }
