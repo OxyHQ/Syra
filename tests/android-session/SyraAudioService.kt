@@ -143,6 +143,12 @@ class SyraAudioService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         check(packageName == ID)
+        val info = packageManager.getServiceInfo(ComponentName(this, SyraAudioService::class.java), 0)
+        check(!info.exported)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            check(info.foregroundServiceType == android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            Log.i("SyraAudio", "Private installed service type=" + info.foregroundServiceType)
+        }
         val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         engine = ExoPlayer.Builder(this).setAudioAttributes(audio, true)

@@ -98,9 +98,16 @@ jobs:
           from xml.etree import ElementTree as ET
           root = ET.parse(sys.argv[1])
           a = '{http://schemas.android.com/apk/res/android}'
-          services = [s for s in root.findall('application/service') if s.get(a+'foregroundServiceType') == 'mediaPlayback']
-          assert len(services) == 1
-          service = services[0]
+          # AAPT compiles enum names into a bit mask. apkanalyzer may print 0x2 or 2.
+          def flags(service):
+              value = service.get(a+'foregroundServiceType', '0')
+              print('service', service.get(a+'name'), 'flags', value, 'exported', service.get(a+'exported'))
+              return 2 if value == 'mediaPlayback' else int(value, 0)
+          services = [(s, flags(s)) for s in root.findall('application/service')]
+          playback = [s for s, mask in services if mask & 2]
+          assert len(playback) == 1
+          service = playback[0]
+          assert flags(service) == 2
           assert service.get(a+'name') == 'so.oxy.bloom.std.SyraAudioService'
           assert service.get(a+'exported') == 'false'
           assert any(action.get(a+'name') == 'androidx.media3.session.MediaSessionService' for action in service.findall('intent-filter/action'))
