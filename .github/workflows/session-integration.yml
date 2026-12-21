@@ -1,0 +1,215 @@
+name: Syra and Bloom session integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/session-integration.yml'
+      - 'tests/android-session/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-session-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PACKAGE: fm.syra.app.sessiontest.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Isolated inputs. Syra tabs and loopback catalogue from #357, generated
+      # HLS from #358, and the actual compiler sources of OxyHQ/Bloom#2382.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 5f0fe28458d3beba9a0c339025282ccec99391e9
+          persist-credentials: false
+          path: fixture-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 3642c3f9b700176a78c46a83900fdf569cd45ebe
+          persist-credentials: false
+          path: audio-probe
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: OxyHQ/Bloom
+          ref: 9d2c99581a5ca67b10800f9f2ff49df4a3efb406
+          persist-credentials: false
+          path: compiler-source
+      - name: Build the exact draft compiler without publishing
+        working-directory: compiler-source
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "9d2c99581a5ca67b10800f9f2ff49df4a3efb406"
+          rustup toolchain install 1.97.0 --profile minimal
+          cargo +1.97.0 build --locked -p bloomc --bin bloom
+          sha256sum target/debug/bloom
+          echo "BLOOM_TEST=$PWD/target/debug/bloom" >> "$GITHUB_ENV"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.4.1'
+          cache-read-only: true
+      # The image sets GRADLE_HOME to its own Gradle. Bloom checks that before
+      # PATH, where setup-gradle installed the release toolchain's version.
+      - name: Select Gradle for the Bloom compiler
+        run: |
+          set -euo pipefail
+          gradle="$(command -v gradle)"
+          "$gradle" --version | grep -Fx 'Gradle 9.4.1'
+          echo "BLOOM_GRADLE=$gradle" >> "$GITHUB_ENV"
+      - name: Install the Android 37 platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"'
+      - run: bun run setup:bloom
+        working-directory: fixture-source
+      - name: Build only the isolated debug variant
+        run: |
+          set -euo pipefail
+          export BLOOM_SDK_ROOT="$PWD/fixture-source/bloom/toolchain/node_modules/@oxy.so/bloom-language-compiler"
+          bun tests/android-session/generate.mjs fixture-source | tee "$RUNNER_TEMP/generate.log"
+          project="$(sed -n 's/^SESSION_PROJECT=//p' "$RUNNER_TEMP/generate.log")"
+          test -s "$project/app/build.gradle.kts"
+          "$BLOOM_GRADLE" -p "$project" :app:assembleDebug -PbloomArchitectures=x86_64 --max-workers=2
+          apk="$project/app/build/outputs/apk/debug/app-debug.apk"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='$PACKAGE'" "$RUNNER_TEMP/badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -F 'so.oxy.bloom.std.SyraAudioService' "$RUNNER_TEMP/manifest.txt"
+          grep -F 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' "$RUNNER_TEMP/manifest.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/final.xml"
+          python3 - "$RUNNER_TEMP/final.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree as ET
+          root = ET.parse(sys.argv[1])
+          a = '{http://schemas.android.com/apk/res/android}'
+          # AAPT compiles enum names into a bit mask. apkanalyzer may print 0x2 or 2.
+          def flags(service):
+              value = service.get(a+'foregroundServiceType', '0')
+              print('service', service.get(a+'name'), 'flags', value, 'exported', service.get(a+'exported'))
+              return 2 if value == 'mediaPlayback' else int(value, 0)
+          services = [(s, flags(s)) for s in root.findall('application/service')]
+          playback = [s for s, mask in services if mask & 2]
+          assert len(playback) == 1
+          service = playback[0]
+          assert flags(service) == 2
+          assert service.get(a+'name') == 'so.oxy.bloom.std.SyraAudioService'
+          assert service.get(a+'exported') == 'false'
+          assert any(action.get(a+'name') == 'androidx.media3.session.MediaSessionService' for action in service.findall('intent-filter/action'))
+          print('PASS exactly one private MediaSessionService for playback in packaged APK')
+          PY
+          unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/code.dex"
+          grep -aFq 'http://localhost:14120/api' "$RUNNER_TEMP/code.dex"
+          if grep -aFq 'https://api.syra.fm/api' "$RUNNER_TEMP/code.dex"; then
+            echo 'Unexpected public API in fixture'
+            exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/guest.apk"
+          sha256sum "$RUNNER_TEMP/guest.apk"
+      - name: Prepare local guest audio
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bun audio-probe/bloom/android-audio/radio.mjs fixture-source
+      - name: Exercise the actual playback queue and session on Android 35
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;default;x86_64"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          "$BLOOM_GRADLE" --stop
+          sdkmanager --install "$image"
+          # Pin the AVD directory for both Java command-line tools and the emulator.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name guest --package "$image" --device pixel_6 <<< no
+          test -s "$ANDROID_AVD_HOME/guest.ini"
+          emulator -list-avds | grep -Fx guest
+          # Grant this ephemeral hosted runner's group access to KVM.
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_SERIAL=emulator-5554
+          adb start-server
+          emulator -avd guest -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader -no-audio > "$RUNNER_TEMP/guest.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ $(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS > deadline )); then
+              tail -40 "$RUNNER_TEMP/guest.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          # AVD setup can re-enable wifi on first boot. Turn it off before entering
+          # airplane mode, then wait for two consecutive confirmations. Fail closed.
+          adb shell cmd wifi set-wifi-enabled disabled
+          adb shell svc data disable
+          sleep 3
+          adb shell cmd connectivity airplane-mode enable
+          offline=0
+          for attempt in {1..18}; do
+            sleep 2
+            if [[ $(adb shell settings get global airplane_mode_on | tr -d '\r') == 1 &&
+                  $(adb shell settings get global wifi_on | tr -d '\r') == 0 ]] &&
+                  adb shell cmd wifi status | grep -iE 'Wi-?Fi is disabled'; then
+              offline=$((offline+1))
+              if ((offline >= 2)); then break; fi
+            else
+              offline=0
+              adb shell svc wifi disable
+              adb shell cmd wifi set-wifi-enabled disabled
+            fi
+          done
+          if ((offline < 2)); then
+            adb shell settings get global airplane_mode_on
+            adb shell settings get global wifi_on
+            adb shell cmd wifi status | head -1
+            exit 1
+          fi
+          adb shell settings put system screen_off_timeout 600000
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell input keyevent KEYCODE_MENU
+          adb shell wm dismiss-keyguard
+          adb reverse --no-rebind tcp:14120 tcp:14120
+          adb install "$RUNNER_TEMP/guest.apk"
+          bun tests/android-session/smoke.mjs fixture-source || {
+            adb logcat -d -s SyraAudio:I | tail -22 || true
+            adb shell dumpsys media_session | grep -E 'PlaybackState|description=|active=|package=' | head -18 || true
+            adb shell dumpsys activity services "$PACKAGE" | grep -E 'SyraAudioService|foregroundId|isForeground' | head -8 || true
+            adb shell dumpsys power | grep 'mWakefulness=' | head -2 || true
+            adb exec-out screencap -p > "$RUNNER_TEMP/guest-screen.png"
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3 || true
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
+            adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
+            exit 1
+          }
+      - name: Retain the offline guest screens for visual review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Session-integration-emulator
+          path: ${{ runner.temp }}/guest-*.png
+          if-no-files-found: ignore
+          retention-days: 1
