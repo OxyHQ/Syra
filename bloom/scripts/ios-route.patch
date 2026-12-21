@@ -1,0 +1,16 @@
+--- BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
++++ BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
+@@ -277,6 +277,7 @@
+-  let hashAt = href.firstIndex(of: "#")
+-  let hash = hashAt.map { String(href[$0...]) } ?? ""
+-  let beforeHash = hashAt.map { String(href[..<$0]) } ?? href
+-  let queryAt = beforeHash.firstIndex(of: "?")
+-  let path = queryAt.map { String(beforeHash[..<$0]) } ?? beforeHash
+-  let query = queryAt.map { String(beforeHash[beforeHash.index(after: $0)...]) } ?? ""
++  // Split, not indexed: the runtime's `String` answers `firstIndex(of:)` with an `Int` (Bloom's), which a `String` is not subscripted by.
++  let atHash = href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
++  let beforeHash = atHash[0]
++  let hash = atHash.count > 1 ? "#" + atHash[1] : ""
++  let atQuery = beforeHash.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
++  let path = atQuery[0]
++  let query = atQuery.count > 1 ? atQuery[1] : ""

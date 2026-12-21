@@ -1,0 +1,61 @@
+--- Sources/AppShell/AppShell.swift
++++ Sources/AppShell/AppShell.swift
+@@ -590,1 +590,1 @@
+-    self._kept = State(initialValue: { let drawerOpen = drawerOpen.wrappedValue; let channel = DeckChannel(); let sidebar = sidebar(); let main = main(); return VStack(spacing: .none) {
++    self._kept = State(initialValue: { let channel = DeckChannel(); let sidebar = sidebar(); let main = main(); return VStack(spacing: .none) {
+@@ -596,1 +596,1 @@
+-  drawerOpen = true
++  drawerOpen.wrappedValue = true
+--- Sources/AppShell/AppShellPanels.swift
++++ Sources/AppShell/AppShellPanels.swift
+@@ -73,1 +73,6 @@
+-  @State private var start: Double = 0.0
++  @Environment(\.layoutDirection) private var direction
++
++  private func adjustWidth(_ delta: Double) {
++    resize(current() + delta)
++    widths.keep(id)
++  }
+@@ -98,10 +103,21 @@
+-        ResizeHandle({ distance in resize(start + distance) })
+-        .onResizeStart {
+-          start = current()
+-        }
+-        .onResizeEnd { widths.keep(id) }
+-        .onNudge { step in
+-          resize(current() + step)
+-          widths.keep(id)
+-        }
+-        .bloomLabel(resizeLabel)
++        // Outside a DeckRow the separator reports its signed drag from zero.
++        DeckSeparator()
++          .resizeRange(-Double.infinity, Double.infinity)
++          .bloomLabel(resizeLabel)
++          .onResize { dx in adjustWidth(direction == .rightToLeft ? -dx : dx) }
++          .frame(width: 20)
++          .onKeyPress(.leftArrow) {
++            adjustWidth(direction == .rightToLeft ? 16 : -16)
++            return .handled
++          }
++          .onKeyPress(.rightArrow) {
++            adjustWidth(direction == .rightToLeft ? -16 : 16)
++            return .handled
++          }
++          .accessibilityAdjustableAction { action in
++            switch action {
++            case .increment: adjustWidth(16)
++            case .decrement: adjustWidth(-16)
++            @unknown default: break
++            }
++          }
+--- BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
++++ BloomRuntime/Sources/BloomUI/Nodes/Navigation.swift
+@@ -624,1 +624,2 @@
+-  public init(_ tabs: Bloom.Tab<String>...) { self.tabs = tabs }
++  public init(_ tabs: Bloom.Tab<String>...) { self.tabs = tabs }
++  public init(_ tabs: [Bloom.Tab<String>]) { self.tabs = tabs }
+--- Sources/Syra/Player.swift
++++ Sources/Syra/Player.swift
+@@ -328,1 +328,1 @@
+-      .bloomFrame(height: .none)
++      .bloomFrame(height: Tokens.Length.none)
