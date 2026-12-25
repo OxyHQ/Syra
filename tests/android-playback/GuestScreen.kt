@@ -88,12 +88,12 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
         ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
     }
 
-    private suspend fun bar(name: String, nodes: List<Node>): Int {
+    private suspend fun bar(name: String, nodes: List<Node>, labels: List<String> = tabs): Int {
         val navTop = withContext(Dispatchers.Main) {
             val metrics = activity.windowManager.currentWindowMetrics
             metrics.bounds.bottom - metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
         }
-        val boxes = tabs.map { tab -> nodes.filter { it.label == tab }.maxBy { it.box.bottom }.box }
+        val boxes = labels.map { tab -> nodes.filter { it.label == tab }.maxBy { it.box.bottom }.box }
         report("$name navTop=$navTop tabs=$boxes")
         capture(name)
         check(boxes.all { it.bottom <= navTop + 1 })
@@ -102,6 +102,17 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
     }
 
     private fun hasTabs(nodes: List<Node>) = tabs.all { name -> nodes.any { it.label == name } }
+
+    suspend fun largeText() {
+        val config = activity.resources.configuration
+        check(config.fontScale == 2f && config.locales[0].language == "es")
+        val labels = listOf("Inicio", "Buscar", "En directo", "Podcasts", "Biblioteca")
+        val nodes = screen("Spanish large text tabs") { tree ->
+            labels.all { name -> tree.any { it.label == name } } && tree.any { "Forest Rain" in it.label }
+        }
+        bar("locale-200", nodes, labels)
+        report("Spanish 200% accessible names $labels")
+    }
 
     suspend fun start() {
         val home = screen("Home with five tabs") { hasTabs(it) && it.any { n -> "Forest Rain" in n.label } }

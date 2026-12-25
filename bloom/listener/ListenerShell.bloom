@@ -54,7 +54,9 @@ struct ListenerShell: View {
           icon: "playList",
         ),
       ],
-    ).selection(Binding(get: selectedTab(pathname), set: { path in go(path) }))
+    )
+    .style(listenerUsesCompactTabs() ? .bare : .glass)
+    .selection(Binding(get: selectedTab(pathname), set: { path in go(path) }))
   }
 
   func panel() -> View {

@@ -32,8 +32,11 @@ class PlaybackTest : Instrumentation() {
             sendStatus(1, Bundle().apply { putString("stage", value) })
         }
 
+    private var checkLargeText = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        checkLargeText = arguments?.getString("largeText") == "true"
         start()
     }
 
@@ -46,6 +49,12 @@ class PlaybackTest : Instrumentation() {
             stage = "listener launcher"
             val launch = requireNotNull(targetContext.packageManager.getLaunchIntentForPackage(app))
             val screen = GuestScreen(this, startActivitySync(launch))
+            if (checkLargeText) {
+                stage = "large Spanish navigation"
+                runBlocking { screen.largeText() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "PASS Spanish large text") })
+                return
+            }
             val info = targetContext.packageManager.getServiceInfo(
                 ComponentName(app, "so.oxy.bloom.std.SyraAudioService"), 0)
             check(!info.exported && info.foregroundServiceType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)

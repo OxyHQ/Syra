@@ -216,16 +216,16 @@ jobs:
           server=$!
           trap 'kill "$server" || true; timeout 10 adb emu kill || true' EXIT
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:14120/api/podcasts >/dev/null
-          # Optional layout evidence on the same signed-out installation. Do this
-          # before the instrumentation creates its two test identities.
+          # Check the enlarged localized tab semantics on the same signed-out APK.
           adb shell settings put system font_scale 2.0
           adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales es-ES
-          adb shell am start -W -n "$PACKAGE/fm.syra.app.MainActivity"
-          sleep 6
-          adb shell cmd locale get-app-locales "$PACKAGE" --user 0
-          adb shell settings get system font_scale
-          if adb shell dumpsys window | grep -F 'mCurrentFocus=' | grep -F "$PACKAGE" >/dev/null; then
-            adb exec-out screencap -p > "$RUNNER_TEMP/guest-locale-200.png"
+          sleep 2
+          timeout 80 adb shell am instrument -w -r -e largeText true "$PACKAGE.test/fm.syra.session.PlaybackTest" \
+            | tee "$RUNNER_TEMP/large-text.log"
+          if grep -Fq 'PASS Spanish large text' "$RUNNER_TEMP/large-text.log"; then
+            adb exec-out run-as "$PACKAGE" cat cache/guest-locale-200.png > "$RUNNER_TEMP/guest-locale-200.png"
+          else
+            adb exec-out run-as "$PACKAGE" cat cache/guest-failure.png > "$RUNNER_TEMP/guest-probe.png" || true
           fi
           adb shell am force-stop "$PACKAGE"
           adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales en-US
@@ -259,7 +259,8 @@ jobs:
             timeout 10 adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
             exit 1
           fi
-          for shot in 01-home 02-podcast 03-playing 04-library 05-home-player 06-return 07-resumed; do
+          grep -Fq 'PASS Spanish large text' "$RUNNER_TEMP/large-text.log"
+          for shot in 01-home 02-podcast 03-playing 04-library 05-home-player 06-return 07-resumed locale-200; do
             test -s "$RUNNER_TEMP/guest-$shot.png"
           done
       - name: Keep signed-out emulator screenshots only
