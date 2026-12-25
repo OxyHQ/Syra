@@ -1,0 +1,7 @@
+import SyraNavigation
+
+func listenerPanelOwnsBar() -> Bool { true }
+
+// The glass rail's fixed 13 dp text box clips enlarged titles. Bloom's bare
+// style retains the tab names for accessibility and reveals them on drag.
+func listenerUsesCompactTabs() -> Bool { syraLargeText() }

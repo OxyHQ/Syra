@@ -2,6 +2,7 @@
   "name": "Syra",
   "app": {
     "id": "fm.syra.app",
+    "androidMediaPlaybackService": "so.oxy.bloom.std.SyraAudioService",
     "version": "2.2.0",
     "displayName": "Syra",
     "schemes": ["syra"],
@@ -14,6 +15,7 @@
     },
     "permissions": [
       "microphone",
+      "android.permission.WAKE_LOCK",
       "android.permission.MODIFY_AUDIO_SETTINGS",
       "so.oxy.permission.IDENTITY",
       "so.oxy.permission.DEVICE_SESSION"
