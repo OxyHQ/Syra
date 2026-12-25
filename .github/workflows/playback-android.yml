@@ -221,16 +221,12 @@ jobs:
           adb shell settings put system font_scale 2.0
           adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales es-ES
           adb shell am start -W -n "$PACKAGE/fm.syra.app.MainActivity"
-          for attempt in {1..4}; do
-            sleep 2
-            timeout 15 adb shell uiautomator dump /data/local/tmp/home.xml >/dev/null || continue
-            if adb shell cat /data/local/tmp/home.xml | grep -E 'Inicio|Biblioteca|Buenos días|Buenas (tardes|noches)' >/dev/null; then
-              adb shell cmd locale get-app-locales "$PACKAGE" --user 0
-              adb shell settings get system font_scale
-              adb exec-out screencap -p > "$RUNNER_TEMP/guest-es-200.png"
-              break
-            fi
-          done
+          sleep 6
+          adb shell cmd locale get-app-locales "$PACKAGE" --user 0
+          adb shell settings get system font_scale
+          if adb shell dumpsys window | grep -F 'mCurrentFocus=' | grep -F "$PACKAGE" >/dev/null; then
+            adb exec-out screencap -p > "$RUNNER_TEMP/guest-locale-200.png"
+          fi
           adb shell am force-stop "$PACKAGE"
           adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales en-US
           adb shell settings put system font_scale 1.0

@@ -20,7 +20,7 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
     private val ui = runner.uiAutomation
     private val tabs = listOf("Home", "Search", "Live", "Podcasts", "Library")
     private val time = Regex("""(\d+):(\d\d)\s*/\s*(\d+):(\d\d)""")
-    private data class Node(val label: String, val box: Rect, val clickable: Boolean)
+    private data class Node(val label: String, val box: Rect, val clickable: Boolean, val described: Boolean)
 
     private fun report(message: String) {
         runner.sendStatus(1, Bundle().apply { putString("screen", message) })
@@ -32,7 +32,7 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
             val box = Rect().also { node.getBoundsInScreen(it) }
             if (node.isVisibleToUser && !box.isEmpty) {
                 for (text in listOfNotNull(node.contentDescription, node.text)) {
-                    if (text.isNotBlank()) all.add(Node(text.toString().trim(), box, node.isClickable))
+                    if (text.isNotBlank()) all.add(Node(text.toString().trim(), box, node.isClickable, text == node.contentDescription))
                 }
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
@@ -64,7 +64,7 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
                 } while (!ready(nodes))
             }
         } catch (error: Exception) {
-            report("missing $label, visible " + nodes.map { it.label }.distinct().joinToString(" | ").take(640))
+            report("missing $label, visible " + nodes.map { it.label + " " + it.box }.distinct().joinToString(" | ").take(640))
             capture("failure")
             throw error
         }
@@ -72,10 +72,17 @@ internal class GuestScreen(private val runner: Instrumentation, private val acti
     }
 
     private suspend fun tap(label: String, tab: Boolean = false) {
+        // Covers.bloom also renders an identically named static caption.
+        // Wait for the square MediaCard, even if its caption is visible first.
+        val cover = label == "Local radio"
         fun find(nodes: List<Node>) = nodes.filter {
-            it.label == label || (!tab && label == "Local radio" && it.label.startsWith(label))
-        }.maxWithOrNull(compareBy<Node>({ it.clickable }, { it.box.bottom }))
-        val target = checkNotNull(find(screen(label) { find(it) != null })).box
+            if (cover) it.label.contains(label) && (it.described || it.clickable) &&
+                it.box.height() >= it.box.width() / 2
+            else it.label == label
+        }.maxWithOrNull(compareBy<Node>({ it.clickable }, { it.described }, { it.box.bottom }))
+        if (!tab) delay(600)
+        val matches = screen(label) { find(it) != null }
+        val target = checkNotNull(find(matches)).box
         report("tap $label at $target")
         val command = "input tap ${target.centerX()} ${target.centerY()}"
         ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
