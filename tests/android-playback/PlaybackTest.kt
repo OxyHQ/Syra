@@ -9,7 +9,6 @@ import android.os.ParcelFileDescriptor
 import bloom.syra.syra.Playback__shared
 import bloom.syra.syra.syra
 import bloom.syra.syrakit.Kind
-import bloom.syra.syrakit.media
 import bloom.syra.syrakit.savedQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,11 +45,11 @@ class PlaybackTest : Instrumentation() {
             check(shell("settings get global wifi_on").trim() == "0")
             stage = "listener launcher"
             val launch = requireNotNull(targetContext.packageManager.getLaunchIntentForPackage(app))
-            startActivitySync(launch)
+            val screen = GuestScreen(this, startActivitySync(launch))
             val info = targetContext.packageManager.getServiceInfo(
                 ComponentName(app, "so.oxy.bloom.std.SyraAudioService"), 0)
             check(!info.exported && info.foregroundServiceType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            runBlocking { withTimeout(150000L) { exercise() } }
+            runBlocking { withTimeout(270000L) { exercise(screen) } }
             finish(Activity.RESULT_OK, Bundle().apply { putString("stream", output.toString() + "PASS Syra Android playback") })
         } catch (failure: Throwable) {
             val reason = failure.javaClass.simpleName
@@ -95,23 +94,37 @@ class PlaybackTest : Instrumentation() {
         syra.account.session.adoptDeviceAccount(who, who, token, null)
     }
 
-    private suspend fun exercise() = kotlinx.coroutines.coroutineScope {
+    private suspend fun exercise(screen: GuestScreen) = kotlinx.coroutines.coroutineScope {
         waitFor("account boot") { syra.account.session.isAuthResolved }
         check(syra.base.absoluteString.trimEnd('/') == "http://localhost:14120/api")
-        stage = "public episodes"
-        withContext(Dispatchers.Main) {
-            val rows = syra.client().get("test/episodes", JSONValue__self) as List<*>
-            val episodes = rows.map { checkNotNull(media(it, Kind.episode, syra.base)) }
-            player.play(episodes, 0L)
-        }
+        stage = "guest UI"
+        screen.start()
         val first = playing("guest", 0L, 0.75)
+        val guestQueue = withContext(Dispatchers.Main) { player.items.map { it.title } }
+        check(guestQueue == listOf("First", "Second", "Third"))
+        val episodeClock = screen.readPlayer("03-playing", "First")
+        screen.visitLibrary()
+        playing("Library", 0L, first + 1.5)
+        val libraryClock = screen.readPlayer("04-library", "First")
+        screen.visitHome()
+        val appHome = playing("Home tab", 0L, libraryClock + 2.0)
+        val homeClock = screen.readPlayer("05-home-player", "First")
+        check(episodeClock <= libraryClock && libraryClock < homeClock)
         shell("input keyevent KEYCODE_HOME")
-        val home = playing("Home", 0L, first + 1.5)
+        val home = playing("Android Home", 0L, appHome + 1.5)
+        check(!shell("dumpsys window").lineSequence().any { it.contains("mCurrentFocus=") && it.contains(app) })
         check(Regex("isForeground=true|foregroundId=[1-9]").containsMatchIn(shell("dumpsys activity services $app")))
         shell("input keyevent KEYCODE_SLEEP")
         val position: Double
         try {
-            playing("asleep", 0L, home + 3.0)
+            val sleeping = Regex("mWakefulness=(Asleep|Dozing)")
+            delay(1300)
+            check(sleeping.containsMatchIn(shell("dumpsys power")))
+            val start = android.os.SystemClock.elapsedRealtime()
+            delay(30000)
+            val duration = android.os.SystemClock.elapsedRealtime() - start
+            check(duration >= 30000 && sleeping.containsMatchIn(shell("dumpsys power")))
+            playing("asleep ${duration}ms", 0L, home + 29.0)
             dispatch("pause")
             waitFor("system pause") { player.player?.isPlaying == false }
             val paused = withContext(Dispatchers.Main) { checkNotNull(player.player).currentTime }
@@ -135,9 +148,14 @@ class PlaybackTest : Instrumentation() {
         delay(1000)
         withContext(Dispatchers.Main) {
             check(player.index == 1L && checkNotNull(player.player).currentTime == position)
-            player.toggle()
+            check(player.items.map { it.title } == guestQueue && player.order == listOf(0L, 1L, 2L))
+            check(player.cursor == 1L && player.hasNext)
         }
+        val returned = screen.readPlayer("06-return", "Second", paused = true)
+        check(returned == position.toInt())
+        screen.resume()
         playing("return at $position", 1L, position + 1)
+        check(screen.readPlayer("07-resumed", "Second") > returned)
         withContext(Dispatchers.Main) { player.toggle() }
 
         stage = "synthetic account A"

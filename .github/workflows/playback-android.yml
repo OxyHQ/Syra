@@ -76,7 +76,7 @@ jobs:
           bun tests/android-playback/prepare.mjs | tee "$RUNNER_TEMP/generate.log"
           project="$(sed -n 's/^SESSION_PROJECT=//p' "$RUNNER_TEMP/generate.log")"
           test -s "$project/app/build.gradle.kts"
-          install -D tests/android-playback/PlaybackTest.kt "$project/app/src/androidTest/kotlin/fm/syra/session/PlaybackTest.kt"
+          install -D -t "$project/app/src/androidTest/kotlin/fm/syra/session" tests/android-playback/{GuestScreen,PlaybackTest}.kt
           # Verify the generated plugin requests against the same official repository.
           # A marker outage would otherwise look like an unsupported Kotlin version.
           for plugin in org.jetbrains.kotlin.android org.jetbrains.kotlin.plugin.compose; do
@@ -128,7 +128,7 @@ jobs:
             echo 'Unexpected public API in fixture'
             exit 1
           fi
-          if grep -aEq 'fm/syra/session/PlaybackTest|ContractPanel|test/episodes' "$RUNNER_TEMP/code.dex"; then
+          if grep -aEq 'fm/syra/session/(PlaybackTest|GuestScreen)|ContractPanel|test/episodes|test/held|test/release' "$RUNNER_TEMP/code.dex"; then
             echo 'Instrumentation leaked into the listener'
             exit 1
           fi
@@ -215,11 +215,36 @@ jobs:
           bun tests/android-playback/catalogue.mjs > "$RUNNER_TEMP/catalogue.log" 2>&1 &
           server=$!
           trap 'kill "$server" || true; timeout 10 adb emu kill || true' EXIT
-          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:14120/api/test/episodes >/dev/null
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:14120/api/podcasts >/dev/null
+          # Optional layout evidence on the same signed-out installation. Do this
+          # before the instrumentation creates its two test identities.
+          adb shell settings put system font_scale 2.0
+          adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales es-ES
+          adb shell am start -W -n "$PACKAGE/fm.syra.app.MainActivity"
+          for attempt in {1..4}; do
+            sleep 2
+            timeout 15 adb shell uiautomator dump /data/local/tmp/home.xml >/dev/null || continue
+            if adb shell cat /data/local/tmp/home.xml | grep -E 'Inicio|Biblioteca|Buenos días|Buenas (tardes|noches)' >/dev/null; then
+              adb shell cmd locale get-app-locales "$PACKAGE" --user 0
+              adb shell settings get system font_scale
+              adb exec-out screencap -p > "$RUNNER_TEMP/guest-es-200.png"
+              break
+            fi
+          done
+          adb shell am force-stop "$PACKAGE"
+          adb shell cmd locale set-app-locales "$PACKAGE" --user 0 --locales en-US
+          adb shell settings put system font_scale 1.0
+          sleep 2
           # Keep the ADB exit code and all checkpoints even on a transport failure.
           status=0
-          timeout 230 adb shell am instrument -w -r "$PACKAGE.test/fm.syra.session.PlaybackTest" 2>&1 \
+          timeout 330 adb shell am instrument -w -r "$PACKAGE.test/fm.syra.session.PlaybackTest" 2>&1 \
             | tee "$RUNNER_TEMP/instrumentation.log" || status=$?
+          for shot in 01-home 02-podcast 03-playing 04-library 05-home-player 06-return 07-resumed failure; do
+            path="cache/guest-$shot.png"
+            if timeout 6 adb shell run-as "$PACKAGE" ls "$path" >/dev/null 2>&1; then
+              timeout 10 adb exec-out run-as "$PACKAGE" cat "$path" > "$RUNNER_TEMP/guest-$shot.png"
+            fi
+          done
           if [[ $status != 0 ]] || ! grep -Fq 'PASS Syra Android playback' "$RUNNER_TEMP/instrumentation.log" ||
              ! grep -Fq 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/instrumentation.log" ||
              ! curl -fsS http://127.0.0.1:14120/api/test/result; then
@@ -238,6 +263,17 @@ jobs:
             timeout 10 adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Exception:|Caused by:' | head -8 || true
             exit 1
           fi
+          for shot in 01-home 02-podcast 03-playing 04-library 05-home-player 06-return 07-resumed; do
+            test -s "$RUNNER_TEMP/guest-$shot.png"
+          done
+      - name: Keep signed-out emulator screenshots only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Syra-guest-ui-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/guest-*.png
+          if-no-files-found: warn
+          retention-days: 5
       - name: Check browser parity for both clients with the candidate listener compiler
         if: ${{ !cancelled() && env.BLOOM_TEST != '' }}
         run: |

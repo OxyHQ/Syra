@@ -11,7 +11,7 @@ const source = (name) => `${base}/audio/${name}`;
 const notes = ['First', 'Second', 'Third'].map((title, i) => ({
   id: String(i),
   title,
-  duration: 60,
+  duration: i === 1 ? 60 : 180,
   source: 'rss',
   podcastTitle: 'Local radio',
   enclosureUrl: source(i === 1 ? 'stream.m3u8' : 'tone.wav'),
@@ -72,9 +72,16 @@ async function respond(request) {
       headers: { 'Content-Type': type, 'Content-Length': String(file.size) },
     });
   }
-  if (key === 'GET /api/test/episodes') {
+  if (key === 'GET /api/browse/popular/tracks') {
+    return Response.json({ tracks: [{ ...song, id: 'rain', title: 'Forest Rain' }] });
+  }
+  if (key === 'GET /api/podcasts')
+    return Response.json({ podcasts: [{ id: 'local', title: 'Local radio' }] });
+  if (key === 'GET /api/podcasts/local') {
     assert.ok(!auth);
-    return Response.json(notes);
+    return Response.json({
+      data: { podcast: { id: 'local', title: 'Local radio' }, episodes: notes },
+    });
   }
   if (key === 'GET /api/test/first' || key === 'GET /api/test/second') {
     assert.ok(!auth);
@@ -151,7 +158,7 @@ async function respond(request) {
 }
 if (import.meta.main) {
   assert.ok(dir);
-  await $`ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440:duration=60 -ar 16000 tone.wav`.cwd(
+  await $`ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440:duration=180 -ar 16000 tone.wav`.cwd(
     dir,
   );
   await $`ffmpeg -loglevel error -y -f lavfi -i sine=frequency=554:duration=60 -ar 44100 -c:a aac -b:a 64k -f hls -hls_time 2 -hls_playlist_type vod -hls_segment_filename note%d.ts stream.m3u8`.cwd(

@@ -302,6 +302,7 @@
       "description": "Your music library"
     },
     "title": "Your Library",
+    "tab": "लाइब्रेरी",
     "continueListening": "Continue listening",
     "likedSongs": "Liked Songs",
     "createPlaylist": "Create Playlist",
