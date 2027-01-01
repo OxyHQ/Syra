@@ -130,6 +130,12 @@ try {
   assert.equal(await page.locator('[data-bloom-origin-frame]').count(), 0);
   assert.equal(await page.getByText('Removed', { exact: true }).count(), 0);
   await page.getByText('Privacy', { exact: true }).first().waitFor();
+  // The hydrated footer links the way the served one does: plain anchors, no nofollow.
+  for (const href of ['https://oxy.so/', 'https://mention.org/']) {
+    const anchors = page.locator(`a[href="${href}"]`);
+    assert.equal(await anchors.count(), 1, `hydrated footer link to ${href}`);
+    assert.doesNotMatch((await anchors.first().getAttribute('rel')) ?? '', /nofollow/i);
+  }
   console.log('PASS playback controls, navigation, served frame, footer and takedowns');
   await page.goto(`${listener}/search?q=Forest`);
   await button('Play Forest Rain').waitFor();
