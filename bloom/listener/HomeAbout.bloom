@@ -32,6 +32,7 @@ struct HomeAbout: View {
         Text(sdkName).link("https://www.npmjs.com/package/@syra.fm/sdk")
       }
       Text("Syra is made by Oxy").link("https://oxy.so/")
+      Text("Mention").link("https://mention.org/")
       Text("Privacy").link("https://oxy.so/transparency/legal/privacy/")
       Text("Consumer Health Data Privacy").link("https://oxy.so/transparency/legal/health-privacy/")
       Text("Terms").link("https://oxy.so/transparency/legal/terms/")

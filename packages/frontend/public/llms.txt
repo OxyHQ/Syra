@@ -4,7 +4,7 @@
 
 ## Listen
 
-- [Home](https://syra.fm/): Stream music, podcasts and live audio rooms on Syra.
+- [Home](https://syra.fm/): Syra by Oxy brings music, podcasts and live audio rooms together in one app. Stream music, listen to podcasts and join live conversations.
 - [Browse](https://syra.fm/browse): Browse music by genre
 - [Podcasts](https://syra.fm/podcasts): Discover and listen to podcasts on Syra
 - [Live](https://syra.fm/live): Join live audio rooms on Syra or start your own.

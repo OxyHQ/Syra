@@ -13,10 +13,11 @@ export function canonicalUrl(pathname: string): string {
 
 export const SOURCE_URL = 'https://github.com/OxyHQ/Syra';
 
-/** The home page's footer: who makes Syra, then the legal pages and the code. */
+/** The home page's footer: who makes Syra, then Mention, the legal pages and the code. */
 export const MAKER = { prefix: 'Syra is made by ', name: 'Oxy', href: 'https://oxy.so/' };
 
 export const FOOTER_LINKS = [
+  { label: 'Mention', href: 'https://mention.org/' },
   { label: 'Privacy', href: 'https://oxy.so/transparency/legal/privacy/' },
   {
     label: 'Consumer Health Data Privacy',

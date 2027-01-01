@@ -139,6 +139,19 @@ describe('served head', () => {
     expect(new Set(descriptions).size).toBe(descriptions.length);
   });
 
+  it('describes the home page the same way in its meta, Open Graph and X tags', async () => {
+    const description =
+      'Syra by Oxy brings music, podcasts and live audio rooms together in one app. Stream music, listen to podcasts and join live conversations.';
+    const { body } = await get('/');
+    for (const tag of [
+      'name="description"',
+      'property="og:description"',
+      'name="twitter:description"',
+    ])
+      expect(body).toContain(`<meta ${tag} content="${description}" />`);
+    expect(readFileSync(join(root, 'public', 'llms.txt'), 'utf8')).toContain(description);
+  });
+
   it('keeps signed-in screens out of search engines', async () => {
     expect((await get('/library')).body).toContain('content="noindex"');
     expect((await get('/browse')).body).not.toContain('content="noindex"');
@@ -241,7 +254,7 @@ describe('served text', () => {
     expect(visible.length).toBeGreaterThanOrEqual(3000);
   });
 
-  it('closes the home page with a footer naming Oxy, the legal pages and the code', async () => {
+  it('closes the home page with a footer naming Oxy, Mention, the legal pages and the code', async () => {
     const { body } = await get('/');
     const footer = body.match(/<footer[\s\S]*<\/footer>/)?.[0] ?? '';
     expect(footer).toContain(
@@ -249,11 +262,14 @@ describe('served text', () => {
     );
     expect([...footer.matchAll(/href="([^"]*)"/g)].map((match) => match[1])).toEqual([
       'https://oxy.so/',
+      'https://mention.org/',
       'https://oxy.so/transparency/legal/privacy/',
       'https://oxy.so/transparency/legal/health-privacy/',
       'https://oxy.so/transparency/legal/terms/',
       'https://github.com/OxyHQ/Syra',
     ]);
+    expect(footer).toContain('<a href="https://mention.org/" style="color:inherit">Mention</a>');
+    expect(footer).not.toMatch(/rel=|nofollow/i);
     expect((await get('/browse')).body).not.toContain('<footer');
   });
 
