@@ -1,0 +1,2 @@
+// Native windows never contain server-rendered HTML, as in Bloom's Android BrowserExterns.
+public func removeListenerFrame() {}

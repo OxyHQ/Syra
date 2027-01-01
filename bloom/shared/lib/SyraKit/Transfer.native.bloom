@@ -1,4 +1,4 @@
-import AudioAndroid
+import AudioNative
 
 func sendAudio(_ file: PickedDocument, _ target: JSONValue, size: Int) async throws -> Bool {
   guard let url = target["url"]?.string, let mime = target["headers"]?["Content-Type"]?.string else {

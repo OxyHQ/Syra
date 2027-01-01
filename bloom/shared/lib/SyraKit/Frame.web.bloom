@@ -1,0 +1,2 @@
+/// Once Bloom mounts, remove the listener's server-rendered HTML.
+public func removeListenerFrame() { Browser.removeServedFrame() }

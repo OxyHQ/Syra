@@ -1,0 +1,10 @@
+--- Sources/MediaParts/MediaCardWidth.swift
++++ Sources/MediaParts/MediaCardWidth.swift
+@@ -16,1 +16,1 @@
+-nonisolated public func mediaCardWidth(_ kind: MediaCardWidth) -> Double {
++@MainActor public func mediaCardWidth(_ kind: MediaCardWidth) -> Double {
+--- Sources/MediaParts/MediaCard.swift
++++ Sources/MediaParts/MediaCard.swift
+@@ -62,1 +62,1 @@
+-      .bloomOverlay(AnyView(previewLayer()))
++      .overlay(AnyView(previewLayer()))
