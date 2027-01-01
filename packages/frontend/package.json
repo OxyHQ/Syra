@@ -54,7 +54,7 @@
     "@oxy.so/app-preset": "6.9.4",
     "@oxy.so/bloom": "24.5.0",
     "@oxy.so/bloom-data": "0.6.0",
-    "@oxy.so/core": "7.95.2",
+    "@oxy.so/core": "7.95.3",
     "@oxy.so/expo-splash": "^1.1.0",
     "@oxy.so/services": "15.4.0",
     "@oxy.so/utils": "1.5.2",
