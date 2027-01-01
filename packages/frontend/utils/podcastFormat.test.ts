@@ -1,4 +1,29 @@
-import { formatPubDate, ownedShowStateKey } from './podcastFormat';
+import { formatPubDate, ownedShowStateKey, stripHtml } from './podcastFormat';
+
+describe('stripHtml', () => {
+  it('retains paragraphs and line breaks in feed text', () => {
+    expect(stripHtml('<p>One <strong>word</strong><br/>next</p><p>Two&nbsp;words</p>')).toBe(
+      'One word\nnext\n\nTwo words',
+    );
+  });
+
+  it('decodes character references once without treating encoded text as markup', () => {
+    expect(stripHtml('A &amp; B &amp;lt;tag&amp;gt; &lt;3 &#x1F39C;')).toBe(
+      'A & B &lt;tag&gt; <3 🎜',
+    );
+  });
+
+  it('ignores hidden elements, comments and attributes that contain angle brackets', () => {
+    const html =
+      '<style>hidden</style><a title="a > b">Hello</a><!-- note --><script>ignored</script><template><p>draft</p></template>';
+    expect(stripHtml(html)).toBe('Hello');
+  });
+
+  it('handles absent and unfinished descriptions', () => {
+    expect(stripHtml(undefined)).toBe('');
+    expect(stripHtml('<p>Welcome <em>back')).toBe('Welcome back');
+  });
+});
 
 describe('formatPubDate', () => {
   afterEach(() => jest.useRealTimers());

@@ -2,6 +2,7 @@
  * Formatting helpers for podcast episode metadata (duration + publish date).
  */
 import { calendarDaysBetween } from '@oxy.so/utils/date';
+import { Parser } from 'htmlparser2';
 
 /**
  * Format an episode duration (seconds) as a human label.
@@ -54,24 +55,34 @@ export function formatPubDate(pubDate: string | undefined): string {
   });
 }
 
+const hiddenElements = new Set(['script', 'style', 'template']);
+
 /**
- * Strip HTML tags + decode the most common entities from an episode/show
- * description so it can be rendered as plain `Text` (feeds ship HTML bodies).
+ * Read feed descriptions as text for React Native Text and SEO metadata.
+ * The parser decodes each entity once. Consumers must render the result as text.
  */
 export function stripHtml(html: string | undefined): string {
-  if (!html) {
-    return '';
-  }
-  return html
-    .replace(/<\s*br\s*\/?\s*>/gi, '\n')
-    .replace(/<\/\s*p\s*>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+  if (!html) return '';
+
+  const parts: string[] = [];
+  let hidden = 0;
+  const parser = new Parser({
+    onopentag(name) {
+      if (hiddenElements.has(name)) hidden++;
+      if (!hidden && name === 'br') parts.push('\n');
+    },
+    ontext(text) {
+      if (!hidden) parts.push(text);
+    },
+    onclosetag(name) {
+      if (hiddenElements.has(name)) hidden--;
+      if (!hidden && name === 'p') parts.push('\n\n');
+    },
+  });
+  parser.end(html);
+  return parts
+    .join('')
+    .replace(/\u00a0/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
