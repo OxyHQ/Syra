@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.2
+
+- Accept `@oxy.so/services` 18.x alongside the existing React releases. The SDK still imports
+  the same `@oxy.so/services/ui/client` entry point.
+
 ## 0.27.1
 
 - The live-rooms UI draws its MaterialCommunityIcons from a subset of its own
