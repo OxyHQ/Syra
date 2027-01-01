@@ -1,18 +1,14 @@
 name: Android release
 
-# Both targets use the native Compose host. Never ship a JS update to an
-# existing installation. Store releases use the existing Oxy signing service.
+# Release one Expo target at a time from its checked-in version.
+# Uploading to Play requires selecting a track explicitly.
 on:
   workflow_dispatch:
     inputs:
       app:
-        description: Bloom app to build
+        description: Expo app to build
         type: choice
         options: [listener, studio]
-        required: true
-      version:
-        description: New semantic version above the installed version
-        type: string
         required: true
       track:
         description: Play destination after device review
@@ -31,12 +27,8 @@ jobs:
       contents: write
     uses: OxyHQ/oxy/.github/workflows/android-release.yml@main
     with:
-      builder: bloom-native
-      checkout-path: Syra
-      bloom-refs: 'Syra=main'
+      builder: expo
+      app-dir: ${{ inputs.app == 'studio' && 'packages/studio' || 'packages/frontend' }}
       expect-package: ${{ inputs.app == 'studio' && 'fm.syra.studio' || 'fm.syra.app' }}
-      app-dir: bloom/${{ inputs.app }}
-      bloom-toolchain: bloom/toolchain
-      version: ${{ inputs.version }}
       play-track: ${{ inputs.track }}
       tag-prefix: ${{ inputs.app == 'studio' && 'studio-android' || 'android' }}

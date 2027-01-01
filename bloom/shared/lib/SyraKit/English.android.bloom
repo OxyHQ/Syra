@@ -1,2 +1,0 @@
-// OxyAccountUI already provides EnglishText on Android.
-func registerAccountEnglish() {}
