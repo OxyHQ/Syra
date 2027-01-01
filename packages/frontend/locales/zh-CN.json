@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "问问 Alia",
+    "askAlia": "问问 Gemies",
     "aliaClientContext": "用户正在使用 Syra，这是一款音乐和播客流媒体应用，可以在其中搜索曲库、播放歌曲、专辑、播放列表、播客和直播电台，并管理自己的资料库。",
     "aliaNowPlaying": "正在播放：{{artist}} 的 {{title}}。",
     "aliaSuggestion": {

@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "Alia fragen",
+    "askAlia": "Gemies fragen",
     "aliaClientContext": "Die Person nutzt Syra, eine Streaming-App für Musik und Podcasts, in der sie den Katalog durchsucht, Titel, Alben, Playlists, Podcasts und Live-Radio abspielt und ihre Bibliothek verwaltet.",
     "aliaNowPlaying": "Läuft gerade: {{title}} von {{artist}}.",
     "aliaSuggestion": {

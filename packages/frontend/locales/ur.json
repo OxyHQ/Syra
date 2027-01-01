@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "عالیہ سے پوچھیں",
+    "askAlia": "Gemies سے پوچھیں",
     "aliaClientContext": "یہ شخص Syra استعمال کر رہا ہے، جو موسیقی اور پوڈکاسٹ اسٹریمنگ ایپ ہے، جہاں وہ کیٹلاگ تلاش کرتا ہے، گانے، البم، پلے لسٹس، پوڈکاسٹ اور لائیو ریڈیو چلاتا ہے اور اپنی لائبریری سنبھالتا ہے۔",
     "aliaNowPlaying": "ابھی چل رہا ہے: {{artist}} کا {{title}}۔",
     "aliaSuggestion": {

@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "Aliaに聞く",
+    "askAlia": "Gemiesに聞く",
     "aliaClientContext": "ユーザーは音楽とポッドキャストのストリーミングアプリ Syra を使っていて、カタログの検索、曲・アルバム・プレイリスト・ポッドキャスト・ライブラジオの再生、ライブラリの管理ができます。",
     "aliaNowPlaying": "再生中: {{artist}} の {{title}}。",
     "aliaSuggestion": {
