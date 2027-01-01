@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "اسأل أليا",
+    "askAlia": "اسأل Gemies",
     "aliaClientContext": "يستخدم الشخص Syra، تطبيق بث الموسيقى والبودكاست الذي يبحث فيه في الكتالوج ويشغّل الأغاني والألبومات وقوائم التشغيل والبودكاست والراديو المباشر ويدير مكتبته.",
     "aliaNowPlaying": "قيد التشغيل: {{title}} لـ {{artist}}.",
     "aliaSuggestion": {

@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "Спросить Алию",
+    "askAlia": "Спросить Gemies",
     "aliaClientContext": "Человек пользуется Syra — приложением для стриминга музыки и подкастов, где он ищет по каталогу, слушает треки, альбомы, плейлисты, подкасты и прямой эфир и управляет своей библиотекой.",
     "aliaNowPlaying": "Сейчас играет: {{title}}, исполнитель — {{artist}}.",
     "aliaSuggestion": {

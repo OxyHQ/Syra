@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "আলিয়াকে জিজ্ঞাসা করুন",
+    "askAlia": "Gemies-কে জিজ্ঞাসা করুন",
     "aliaClientContext": "ব্যক্তিটি Syra ব্যবহার করছেন, একটি সংগীত ও পডকাস্ট স্ট্রিমিং অ্যাপ, যেখানে তিনি ক্যাটালগ খোঁজেন, গান, অ্যালবাম, প্লেলিস্ট, পডকাস্ট ও লাইভ রেডিও চালান এবং নিজের লাইব্রেরি পরিচালনা করেন।",
     "aliaNowPlaying": "এখন বাজছে: {{artist}}-এর {{title}}।",
     "aliaSuggestion": {
