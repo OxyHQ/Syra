@@ -1,0 +1,8 @@
+// Configure the test runner on the throwaway Android project, never the app sources.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('android').defaultConfig.testInstrumentationRunner = 'fm.syra.session.PlaybackTest'
+        }
+    }
+}

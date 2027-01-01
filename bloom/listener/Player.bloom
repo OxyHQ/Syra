@@ -9,7 +9,7 @@ import SyraKit
 @Observable
 final class Playback {
   static let shared = Playback()
-  var player: VideoPlayer? = none
+  var player: MusicOutput? = none
   var items: [Media] = []
   var index = 0
   var order: [Int] = []
@@ -85,13 +85,15 @@ final class Playback {
   var notice = ""
   var resolving = false
   private var attempt = 0
+  private var renewed = false
+  private var pendingRefresh = false
   @ObservationIgnored private var lastSave = 0.0
   @ObservationIgnored private var recorded = false
 
   /// Capture the client and playhead together. An account switch discards pending
   /// requests and never writes the outgoing position under the next identity.
   func save(completed: Bool = false) {
-    guard syra.account.isSignedIn, let item = current, item.kind ==
+    guard player?.owner == AccountScope.shared.key, syra.account.isSignedIn, let item = current, item.kind ==
       .episode, let active = player, active.currentTime > 0.0 else { return }
     let client = syra.client()
     let seconds = active.currentTime
@@ -107,7 +109,7 @@ final class Playback {
   }
 
   func tick(_ id: String, seconds: Double) {
-    guard let item = current, item.id == id, player?.isPlaying ==
+    guard player?.owner == AccountScope.shared.key, let item = current, item.id == id, player?.isPlaying ==
       true, syra.account.isSignedIn else { return }
     if item.kind == .episode && (seconds - lastSave >= 12.0 || lastSave > seconds + 12.0) { save() }
     if item.kind == .track && seconds > 0.0 && !recorded {
@@ -124,8 +126,8 @@ final class Playback {
 
   func reset() {
     attempt += 1
-    player?.pause()
-    player?.keepAlive(false)
+    pendingRefresh = false
+    player?.close(replacing: false)
     player = none
     showQueue = false
     items = []
@@ -145,6 +147,7 @@ final class Playback {
     continuing: Bool = false,
     fromQueue: Bool = false,
     resume: Bool = true,
+    renewal: Bool = false,
   ) async {
     guard position >= 0, position < list.count else { return }
     let item = list[position]
@@ -155,6 +158,7 @@ final class Playback {
     }
     AudioSession.shared.setMuted(false)
     attempt += 1
+    pendingRefresh = false
     updatingPosition = false
     let requested = attempt
     let owner = AccountScope.shared.key
@@ -177,11 +181,10 @@ final class Playback {
         notice = "Invalid audio address"
         return
       }
-      if player?.isPlaying == true { save() }
-      player?.pause()
-      player?.keepAlive(false)
+      if !renewal && player?.isPlaying == true { save() }
+      player?.close(replacing: true)
       LiveSession.shared.leave()
-      let next = VideoPlayer(url: source)
+      let next = MusicOutput(source: source, item: item, generation: requested, owner: owner)
       if !continuing { playingQueue = fromQueue }
       items = list
       index = position
@@ -193,12 +196,12 @@ final class Playback {
         )
       }
       player = next
-      next.keepAlive(true)
-      recorded = false
+      renewed = renewal
+      if !renewal { recorded = false }
       lastSave = start > 0.0 || !resume ? start : item.resume
       if lastSave > 0.0 { next.seek(to: lastSave) }
       next.play()
-      if playingQueue && syra.account.isSignedIn {
+      if !renewal && playingQueue && syra.account.isSignedIn {
         updatingPosition = true
         let body = jsonObject(["index": Int.encode(position)])
         do { _ = try await syra.client().send(.put, "queue/current", json: body) } catch {
@@ -206,16 +209,44 @@ final class Playback {
             notice = "Could not save the queue position."
           }
         }
-        if requested == attempt { updatingPosition = false }
+        if requested == attempt {
+          updatingPosition = false
+          if pendingRefresh {
+            pendingRefresh = false
+            retry(next, automatic: true)
+          }
+        }
       }
     } catch {
       if requested == attempt && owner == AccountScope.shared.key {
         resolving = false
-        notice = String(
-          localized: "syra.common.playbackFailed",
-          defaultValue: "Could not start playback",
-        )
+        failed()
       }
+    }
+  }
+
+  func failed() {
+    notice = String(localized: "syra.common.playbackFailed", defaultValue: "Could not start playback")
+  }
+
+  /// A private media URL may expire before its first read or during HLS.
+  /// Re-resolve once through the owning account. Preserve cursor and history.
+  func retry(_ active: MusicOutput, automatic: Bool) {
+    guard !resolving, active.owner == AccountScope.shared.key,
+      active.generation == player?.generation, let item = current else { return }
+    if automatic && (renewed || item.enclosure != none || active.generation != attempt) {
+      failed()
+      return
+    }
+    if updatingPosition {
+      pendingRefresh = true
+      return
+    }
+    let requested = attempt
+    let seconds = active.currentTime
+    task {
+      guard requested == attempt, active.owner == AccountScope.shared.key else { return }
+      await play(items, at: index, start: seconds, continuing: true, resume: false, renewal: true)
     }
   }
 
@@ -263,7 +294,7 @@ struct PlayerBar: View {
       if playback.resolving { ProgressView().label("Loading audio") }
       if !playback.notice.isEmpty { Text(playback.notice).liveRegion(.polite) }
       if let item = playback.current, let player = playback.player {
-        PlayerControls(item: item, player: player)
+        MusicHost(item: item, player: player)
       }
     }
     .padding(.horizontal, .lg)
@@ -275,20 +306,12 @@ struct PlayerBar: View {
 
 struct PlayerControls: View {
   let item: Media
-  let player: VideoPlayer
+  let player: MusicOutput
   private let playback = Playback.shared
   @State private var preview: Double? = none
 
   var body: some View {
     Group {
-      Video(player: player)
-      .controls(.hidden)
-      .allowsPictureInPicture(false)
-      .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
-      .onTimeUpdate { seconds in playback.tick(item.id, seconds: seconds) }
-      .onEnded { playback.ended() }
-      .frame(height: .none)
-      .accessibilityHidden(true)
       HStack(alignment: .center, spacing: .sm) {
         Button(Icon(.skipBack))
         .style(.plain)

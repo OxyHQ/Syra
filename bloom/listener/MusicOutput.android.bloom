@@ -1,0 +1,80 @@
+import SyraKit
+import SyraTransport
+
+/// Mirror the service. The regular listener owns the queue, history, resolver and cursor.
+@MainActor
+@Observable
+final class MusicOutput {
+  let generation: Int
+  let owner: String
+  let address: String
+  let title: String
+  let artist: String
+  private var lengthSec = 0.0
+  private var elapsedSec = 0.0
+  private var running = false
+
+  var duration: Double { lengthSec }
+  var currentTime: Double { elapsedSec }
+  var isPlaying: Bool { running }
+
+  private var started = false
+  private var failed = false
+
+  init(source: URL, item: Media, generation: Int, owner: String) {
+    self.generation = generation
+    self.owner = owner
+    self.address = source.absoluteString
+    self.title = item.title
+    self.artist = item.byline
+  }
+
+  func play() {
+    if failed {
+      Playback.shared.retry(self, automatic: false)
+      return
+    }
+    if started {
+      syraAction("play", 0.0)
+      return
+    }
+    started = true
+    syraListen(address, title, artist, currentTime) { action, time, length, playing in
+      let playback = Playback.shared
+      guard self.owner == AccountScope.shared.key, playback.player?.generation == self.generation else { return }
+      self.elapsedSec = time
+      self.lengthSec = length
+      self.running = playing
+      if action == "next" { playback.advance(1) }
+      if action == "previous" { playback.advance(-1) }
+      if action == "ended" { playback.ended() }
+      if action == "error" || action == "expired" {
+        self.failed = true
+        self.running = false
+        if action == "expired" { playback.retry(self, automatic: true) } else { playback.failed() }
+      }
+      if action == "clock", let item = playback.current {
+        playback.tick(item.id, seconds: time)
+      }
+    }
+  }
+
+  func seek(to value: Double) {
+    elapsedSec = value
+    if started { syraAction("seek", value) }
+  }
+
+  func pause() {
+    syraAction("pause", 0.0)
+  }
+
+  func close(replacing: Bool) {
+    if !replacing { syraAction("stop", 0.0) }
+  }
+}
+
+struct MusicHost: View {
+  let item: Media
+  let player: MusicOutput
+  var body: some View { PlayerControls(item: item, player: player) }
+}

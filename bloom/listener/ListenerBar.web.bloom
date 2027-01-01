@@ -1,0 +1,2 @@
+func listenerPanelOwnsBar() -> Bool { false }
+func listenerUsesCompactTabs() -> Bool { false }

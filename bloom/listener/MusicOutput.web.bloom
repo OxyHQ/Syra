@@ -1,0 +1,48 @@
+import SyraKit
+
+/// Preserve Bloom's video transport on web. The hidden surface and
+/// its media callbacks live as long as the player in the shell.
+@MainActor
+final class MusicOutput {
+  let video: VideoPlayer
+  let generation: Int
+  let owner: String
+
+  init(source: URL, item: Media, generation: Int, owner: String) {
+    self.video = VideoPlayer(url: source)
+    self.generation = generation
+    self.owner = owner
+    self.video.keepAlive(true)
+  }
+
+  var duration: Double { video.duration }
+  var currentTime: Double { video.currentTime }
+  var isPlaying: Bool { video.isPlaying }
+  func seek(to seconds: Double) { video.seek(to: seconds) }
+  func play() { video.play() }
+  func pause() { video.pause() }
+  func close(replacing: Bool) {
+    video.pause()
+    video.keepAlive(false)
+  }
+}
+
+struct MusicHost: View {
+  let item: Media
+  let player: MusicOutput
+  private let playback = Playback.shared
+
+  var body: some View {
+    Group {
+      Video(player: player.video)
+      .controls(.hidden)
+      .allowsPictureInPicture(false)
+      .nowPlaying(VideoNowPlaying(title: item.title, artist: item.byline, artwork: item.artwork))
+      .onTimeUpdate { seconds in playback.tick(item.id, seconds: seconds) }
+      .onEnded { playback.ended() }
+      .frame(height: .none)
+      .accessibilityHidden(true)
+      PlayerControls(item: item, player: player)
+    }
+  }
+}

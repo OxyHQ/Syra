@@ -1,0 +1,4 @@
+extern native "SyraTransport" {
+  @extern("syraListen") public func syraListen(_ url: String, _ title: String, _ artist: String, _ start: Double, _ event: (String, Double, Double, Bool) -> Void)
+  @extern("syraAction") public func syraAction(_ action: String, _ position: Double)
+}

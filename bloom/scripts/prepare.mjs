@@ -163,7 +163,7 @@ for (const app of ['listener', 'studio']) {
   for (const file of readdirSync(source).filter((name) => name.endsWith('.json'))) {
     const locale = JSON.parse(readFileSync(resolve(source, file), 'utf8'));
     const strings = {};
-    for (const key of keys) {
+    for (const key of app === 'listener' ? [...keys, 'library.tab'] : keys) {
       const parts = key.split('.');
       const value = parts.reduce((at, part) => at?.[part], locale);
       if (typeof value !== 'string') throw new Error(`${file} missing ${key}`);
