@@ -376,7 +376,7 @@
   "topbar": {
     "live": "Live",
     "viewAllResults": "View all results",
-    "askAlia": "Tanya Alia",
+    "askAlia": "Tanya Gemies",
     "aliaClientContext": "Pengguna memakai Syra, aplikasi streaming musik dan podcast tempat mereka mencari katalog, memutar lagu, album, playlist, podcast, dan radio langsung, serta mengelola pustaka mereka.",
     "aliaNowPlaying": "Sedang diputar: {{title}} oleh {{artist}}.",
     "aliaSuggestion": {
