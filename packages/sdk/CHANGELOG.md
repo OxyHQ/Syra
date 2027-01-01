@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.2
+
+- Accept `@oxy.so/services` 18.x and retain support for React Services 13.x through 16.x.
+  Services 17.x does not export the `@oxy.so/services/ui/client` entry point that supplies `useAuth`.
+
 ## 0.27.1
 
 - The live-rooms UI draws its MaterialCommunityIcons from a subset of its own
