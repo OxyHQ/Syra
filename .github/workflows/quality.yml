@@ -284,11 +284,11 @@ jobs:
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
-      # Run all repository gates, including the Bloom clients and Pages contracts.
+      # Run all repository gates, including the Expo clients and Pages contracts.
       - name: Check (bun run check)
         run: bun run check
 
-      - name: Build both Bloom sites
+      - name: Build the listener for Pages
         run: bun run build:frontend
 
       - name: Enforce web bundle budget

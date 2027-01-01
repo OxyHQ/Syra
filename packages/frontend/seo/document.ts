@@ -2,9 +2,9 @@
  * Turns the exported SPA shell (`public/index.html`) into the HTML of one URL.
  * The shell holds two markers, filled here for every page the site serves.
  */
-import { HOME_ABOUT, HOME_HEADING, SYRA_DEFINITION } from './home';
+import { SYRA_DEFINITION } from './home';
 import { PAGES, sitemapPages, type Landing, type PageMeta, type PageSection } from './pages';
-import { canonicalUrl, SITE_ORIGIN, SOURCE_URL, HOME_LINKS, FOOTER_LINKS, MAKER } from './site';
+import { canonicalUrl, SITE_ORIGIN, SOURCE_URL } from './site';
 
 export const HEAD_MARKER = '<!--syra:head-->';
 export const ROOT_MARKER = '<!--syra:root-->';
@@ -14,8 +14,12 @@ const SITE_NAME = 'Syra';
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/**
+ * `data-rh` hands a tag to react-helmet (`components/SEO.tsx`), which then
+ * replaces it with the screen's own instead of adding a second one.
+ */
 const managedMeta = (attribute: 'name' | 'property', key: string, content: string) =>
-  `<meta ${attribute}="${key}" content="${escapeHtml(content)}" />`;
+  `<meta ${attribute}="${key}" content="${escapeHtml(content)}" data-rh="true" />`;
 
 /** Oxy's node, identical on every Oxy product; products point at it by `@id` only. */
 const OXY_ID = 'https://oxy.so/#organization';
@@ -85,8 +89,8 @@ function headTags(page: PageMeta, pathname: string | null): string {
     managedMeta('name', 'twitter:card', 'summary_large_image'),
     managedMeta('name', 'twitter:title', page.title),
     managedMeta('name', 'twitter:description', page.description),
-    url && `<link rel="canonical" href="${escapeHtml(url)}" />`,
-    // Keep private pages out of search, including before hydration.
+    url && `<link rel="canonical" href="${escapeHtml(url)}" data-rh="true" />`,
+    // Not react-helmet's: it must survive the app mounting.
     !page.indexable && '<meta name="robots" content="noindex" />',
     structuredData(),
   ]
@@ -117,19 +121,11 @@ const section = ({ heading, paragraphs }: PageSection) =>
     .filter(Boolean)
     .join('');
 
-/** Render the same content as HomeAbout.bloom, including without JavaScript. */
-export function homeHtml(): string {
-  const anchors = (items: { href: string; label: string }[]) =>
-    items.map(({ href, label }) => anchor(href, label)).join(' ');
-  return [
-    '<div id="syra-intro"><main style="margin:auto;max-width:640px">',
-    `<h1>${escapeHtml(HOME_HEADING)}</h1>`,
-    ...HOME_ABOUT.map(section),
-    `<nav>${anchors(HOME_LINKS)}</nav></main>`,
-    `<footer>${escapeHtml(MAKER.prefix)}${anchor(MAKER.href, MAKER.name)}. ${anchors(FOOTER_LINKS)}</footer></div>`,
-  ].join('');
-}
-
+/**
+ * A sitemap page's text, inside `#root` until React's first render replaces it.
+ * The shell controls first paint for every route, including the home page.
+ * The home page's is `homeHtml`, rendered from `HomeLanding.tsx` at build time.
+ */
 const intro = (landing: Landing, pathname: string) =>
   '<div id="syra-intro">' +
   `<main style="margin:auto;max-width:640px">` +

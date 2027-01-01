@@ -1,4 +1,4 @@
-# Syra listener review
+# Archived listener review
 
 These are browser screenshots of the compiled app and its SEO worker. The same offline session, records and audio were used on [main at b97d013](https://github.com/OxyHQ/Syra/commit/b97d0130fda8909eb3b3c06ff7be20435b6c10f8) and on the review branch. The covers are original test graphics. They do not ship in the catalogue.
 
@@ -32,4 +32,4 @@ At 1023 CSS pixels the compact bar sits at the foot of the window. At 1024 the s
 
 ![The active player while the shell crosses the breakpoint](breakpoint.webp)
 
-See the [BloomUI slot declarations and local reproduction instructions](../../bloom/LISTENER.md).
+See the [BloomUI slot declarations and local reproduction instructions](https://github.com/OxyHQ/Syra/blob/c0cb496db67e096a088ab5d3c37f1a9bdd0faa0f/bloom/LISTENER.md).

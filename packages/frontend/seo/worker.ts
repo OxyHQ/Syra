@@ -8,9 +8,9 @@
 import { renderDocument } from './document';
 import { NOT_FOUND_PAGE, PAGES } from './pages';
 
-/** One route of Bloom's route table (`scripts/web-routes.js`). */
+/** One route of Expo Router's manifest (`scripts/web-routes.js`). */
 export interface WebRoute {
-  /** Bloom's path pattern, e.g. `/album/[id]`. */
+  /** Expo Router's path pattern, e.g. `/album/[id]`. */
   pattern: string;
   /** The manifest's matcher for the URL path. */
   regex: string;

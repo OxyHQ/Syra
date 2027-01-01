@@ -6,8 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/deploy-studio.yml'
-      - 'bloom/**'
-      - 'packages/frontend/**'
+      - 'scripts/smoke-expo-web.mjs'
       - 'packages/studio/**'
       - 'packages/shared-types/**'
       - 'packages/contracts/**'
@@ -29,6 +28,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_OXY_CLIENT_ID: ${{ vars.SYRA_OXY_CLIENT_ID || vars.EXPO_PUBLIC_OXY_CLIENT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -40,24 +41,26 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - run: bun run build:sdk
       - name: Verify the production Oxy identity against the existing public variable
-        env:
-          SYRA_OXY_CLIENT_ID: ${{ vars.SYRA_OXY_CLIENT_ID || vars.EXPO_PUBLIC_OXY_CLIENT_ID }}
-        run: bun bloom/scripts/check-clients.mjs
+        run: |
+          node -e 'const id = require("./packages/studio/eas.json").build.production.env.EXPO_PUBLIC_OXY_CLIENT_ID;
+            if (!id || id !== process.env.EXPO_PUBLIC_OXY_CLIENT_ID) throw Error("Unexpected production application ID")'
       - run: bun run --cwd packages/studio test
       - run: bun run --cwd packages/studio typecheck
-      - run: bun run --cwd packages/frontend check-i18n
-      - run: bun run test:bloom
-      - run: bun run build:bloom
-      - name: Install Chromium from the pinned Bloom toolchain
-        run: bun bloom/toolchain/node_modules/playwright-core/cli.js install --only-shell chromium
-      - run: bun run smoke:bloom
+      - run: bun run build:studio
+        env:
+          NODE_ENV: production
+      - name: Check the exported site in Chromium
+        run: |
+          bunx --no-install playwright-core install --only-shell chromium
+          node scripts/smoke-expo-web.mjs studio
       - name: Refuse a stale build
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - name: Deploy to Cloudflare Pages
-        run: bunx wrangler@4 pages deploy bloom/studio/.bloom/dist/web --project-name=syra-studio --branch=main --commit-hash="$GITHUB_SHA"
+        run: bunx wrangler@4 pages deploy packages/studio/dist --project-name=syra-studio --branch=main --commit-hash="$GITHUB_SHA"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

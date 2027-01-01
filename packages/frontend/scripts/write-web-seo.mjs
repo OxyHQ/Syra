@@ -10,10 +10,12 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { homeHtml } from '../seo/document';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { HomeLanding } from '../seo/HomeLanding';
 import { HEAD_MARKER, renderSitemap, ROOT_MARKER } from '../seo/document';
 import { renderRobots } from '../seo/robots';
-import { readWebRoutes } from './web-routes.js';
+import webRoutes from './web-routes.js';
 
 const frontend = resolve(import.meta.dirname, '..');
 const dist = resolve(process.argv[2] ?? 'dist');
@@ -38,8 +40,8 @@ const result = await globalThis.Bun.build({
   target: 'browser',
   format: 'esm',
   define: {
-    SYRA_WEB_ROUTES: JSON.stringify(readWebRoutes()),
-    SYRA_HOME_HTML: JSON.stringify(homeHtml()),
+    SYRA_WEB_ROUTES: JSON.stringify(webRoutes.readWebRoutes(join(frontend, 'app'))),
+    SYRA_HOME_HTML: JSON.stringify(renderToStaticMarkup(createElement(HomeLanding))),
   },
 });
 if (!result.success) fail(result.logs.join('\n'));
