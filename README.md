@@ -7,6 +7,8 @@
   <a href="https://syra.fm"><img alt="syra.fm" src="https://img.shields.io/badge/syra.fm-440151?style=flat-square"></a>
   <a href="https://www.npmjs.com/package/@syra.fm/sdk"><img alt="npm" src="https://img.shields.io/npm/v/@syra.fm/sdk?style=flat-square&color=440151&label=%40syra.fm%2Fsdk"></a>
   <a href="./LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-informational?style=flat-square"></a>
+  <img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square&logo=expo&logoColor=white">
+  <img alt="React Native 0.88" src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black">
   <img alt="TypeScript 5.9" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Bun" src="https://img.shields.io/badge/Bun-000000?style=flat-square&logo=bun&logoColor=white">
 </p>
@@ -30,7 +32,7 @@ Podcasts are a separate vertical and do mirror external RSS.
 
 ### How it fits the Oxy platform
 
-[Oxy](https://github.com/OxyHQ/oxy) provides identity and sessions. The listener and Studio use [Bloom](https://github.com/OxyHQ/Bloom) for web and native Android. See the [build and release guide](bloom/README.md) for platform support.
+Identity and sessions come from [**oxy**](https://github.com/OxyHQ/oxy). Both apps mount one `OxyProvider` from `@oxy.so/services`, and every authenticated call goes through a single linked client built with `@oxy.so/core`, never a per screen token header. The interface is [**Bloom**](https://github.com/OxyHQ/Bloom).
 
 Syra also gives something back to the ecosystem. `@syra.fm/sdk` ships the live rooms engine that powers audio rooms in [**Mention**](https://github.com/OxyHQ/Mention), and a headless catalogue client anyone can read the public API with.
 
@@ -42,19 +44,20 @@ Syra also gives something back to the ecosystem. `@syra.fm/sdk` ships the live r
 
 | Package | Path | What it holds |
 |---|---|---|
-| `@syra/frontend` | [`bloom/listener`](./bloom/listener) | Listener, library, playlists, podcasts, radio, live and uploads |
+| `@syra/frontend` | [`packages/frontend`](./packages/frontend) | The listener app for iOS, Android and web: browse, search, library, playlists, albums, artists, podcasts, radio, live rooms and upload |
 | `@syra/backend` | [`packages/backend`](./packages/backend) | Express 5 API and Socket.IO: catalogue, ingest and HLS transcoding, streaming entitlement, recommendations, copyright handling |
-| `@syra/studio` | [`bloom/studio`](./bloom/studio) | Creator tools for music and podcasts |
+| `@syra/studio` | [`packages/studio`](./packages/studio) | The creator portal: register and upload music, run insights, manage podcast shows and episodes, go live |
 | [`@syra.fm/sdk`](https://www.npmjs.com/package/@syra.fm/sdk) | [`packages/sdk`](./packages/sdk) | The public SDK: a headless catalogue client plus the live rooms engine |
 | `@syra/shared-types` | [`packages/shared-types`](./packages/shared-types) | The TypeScript DTOs the frontend, studio and backend all compile against |
 
 ## Quick start
 
-You need [Bun](https://bun.sh) 1.3 or newer, Node.js 18 or newer, and a PostgreSQL instance
+You need [Bun](https://bun.sh) 1.4.5, Node.js 22, and a PostgreSQL instance
 (`docker compose -f docker-compose.postgres.yml up -d` starts one locally).
 
 ```bash
-bun install         # also builds shared-types via postinstall
+bun install --frozen-lockfile
+bun run build:sdk
 bun run dev         # every workspace
 ```
 
@@ -66,7 +69,13 @@ bun run dev:studio
 bun run dev:backend
 ```
 
-`bun run build:bloom` builds both Pages sites. `bun run generate:bloom:android` generates the two Compose projects. CI assembles and verifies the development APKs.
+The listener and Studio run on Expo Router with React Native and [Bloom](https://github.com/OxyHQ/Bloom). The [client guide](./packages/frontend/README.md) covers Pages, browser checks and manual releases. Run a platform from its workspace.
+
+```bash
+bun run --cwd packages/frontend web
+bun run --cwd packages/frontend ios
+bun run --cwd packages/frontend android
+```
 
 <details>
 <summary><b>Builds, tests and lint</b></summary>
@@ -82,7 +91,7 @@ bun run build:studio
 bun run build:backend
 bun run typecheck            # builds shared-types, contracts and the SDK, then every package
 bun run test                 # every package's suite
-bun run lint                 # Biome across the repository
+bun run lint                 # Biome (every package) + the Expo apps' minimal ESLint
 bun run check                # what CI runs: lint, typecheck, tests and the repo's validators
 bun run lint:fix             # Biome safe fixes and formatting
 bun run format               # Biome formatter only
@@ -147,7 +156,7 @@ Containers follow the tracks. An album, artist, playlist, genre card or search r
 | Document | Covers |
 |---|---|
 | [Documentation index](./docs/README.md) | Everything below, in one place |
-| [Bloom](./bloom/README.md) | Client source, tests and rollbacks |
+| [Theme quick reference](./docs/THEME_QUICK_REFERENCE.md) | React Native styles with Bloom tokens |
 | [Theming troubleshooting](./docs/THEMING_TROUBLESHOOTING.md) | Common theming failures and their causes |
 | [Performance guide](./docs/PERFORMANCE_GUIDE.md) | Where the time goes and how to get it back |
 | [Runbooks](./docs/runbooks) | Ordered production steps, including the user upload rollout |

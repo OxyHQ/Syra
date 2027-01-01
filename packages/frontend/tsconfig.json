@@ -1,14 +1,14 @@
 {
+  "extends": "expo/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowJs": true,
-    "resolveJsonModule": true,
     "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "types": ["bun"]
+    "jsx": "react-native",
+    "composite": true,
+    "noEmit": false,
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "types": ["jest"]
   },
-  "include": ["__tests__/**/*.ts", "seo/**/*.ts", "scripts/web-routes.js"]
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
 }
