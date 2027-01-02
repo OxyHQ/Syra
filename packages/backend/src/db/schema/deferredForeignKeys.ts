@@ -61,6 +61,20 @@ export const DEFERRED_FOREIGN_KEYS: readonly DeferredForeignKey[] = [];
 export const ID_COLUMNS_WITHOUT_FOREIGN_KEY: readonly { column: string; reason: string }[] = [
   // ── CROSS-SERVICE: Oxy account ids, owned by oxy-api, never a Syra row ────
   {
+    column: 'radio_stations.profile_oxy_user_id',
+    reason:
+      'The Oxy account the radio room is hosted as — an imported (federated) profile, owned by oxy-api.',
+  },
+  {
+    column: 'radio_stations.claimed_by_oxy_user_id',
+    reason:
+      "The Oxy account of the profile's real owner, recorded by an admin when a claim is approved.",
+  },
+  {
+    column: 'radio_stations.created_by_oxy_user_id',
+    reason: 'The admin Oxy account that attached the station (audit trail).',
+  },
+  {
     column: 'episode_generations.requested_by_oxy_user_id',
     reason: 'The Oxy account that asked for a generated episode; its caps count by it.',
   },

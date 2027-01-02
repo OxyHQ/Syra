@@ -120,6 +120,8 @@ export const DEFAULT_HOUSE_VISIBILITY: HouseVisibility = {
   join: HouseJoin.INVITE,
 };
 
+import type { ROOM_CATEGORIES } from '../schema/rooms';
+
 // ── room ──────────────────────────────────────────────────────────────────
 
 export enum RoomStatus {
@@ -133,6 +135,9 @@ export enum RoomType {
   STAGE = 'stage',
   BROADCAST = 'broadcast',
 }
+
+/** What a room is about — `ROOM_CATEGORIES` in the schema is the authority. */
+export type RoomCategory = (typeof ROOM_CATEGORIES)[number];
 
 export enum OwnerType {
   PROFILE = 'profile',

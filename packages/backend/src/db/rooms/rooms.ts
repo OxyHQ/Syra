@@ -49,10 +49,11 @@ import { descNullsLast } from '../catalog/containers';
 import { publicColumns } from '@oxy.so/db/assert';
 import { getDb, type DbOrTransaction } from '../postgres';
 import { PROTECTED_COLUMNS_BY_TABLE } from '../schema/protectedColumns';
-import { roomMediaQueueItems, rooms } from '../schema/rooms';
+import { ROOM_CATEGORIES, roomMediaQueueItems, rooms } from '../schema/rooms';
 import {
   type BroadcastKind,
   type OwnerType,
+  type RoomCategory,
   RoomStatus,
   type RoomType,
   type SpeakerPermission,
@@ -152,6 +153,16 @@ export interface ListRoomsOptions {
    * people the caller follows). An empty list matches no room.
    */
   readonly hostOrSpeakerIn?: readonly string[];
+  /** Only rooms of this category (`?category=`). */
+  readonly category?: RoomCategory;
+  /** Only rooms in this language (`?language=`). */
+  readonly language?: string;
+  /**
+   * The viewer's language (`?preferLanguage=`): a room in it ranks
+   * {@link LANGUAGE_MATCH_BOOST} times higher in the `trending` order. It only
+   * re-ranks, it never filters, and the paged `created` order ignores it.
+   */
+  readonly preferLanguage?: string;
   /**
    * `created` (the default): newest first, by `created_at`, the order the cursor
    * pages through. `started`: the most recently started first. `trending`:
@@ -182,14 +193,39 @@ export function parseRoomListingOrder(value: unknown): RoomListingOrder {
  * Moderation is the listing's own `archived = false`: a room restricted as spam
  * or NSFW is archived (`setRoomArchived`), and no listing returns it.
  */
-export function roomTrendingScore(): SQL {
-  return sql`(
+export function roomTrendingScore(preferLanguage?: string): SQL {
+  const base = sql`(
     (cardinality(${rooms.participants}) + 2 * cardinality(${rooms.speakers}) + 1)
     / power(
       greatest(extract(epoch from (now() - coalesce(${rooms.startedAt}, ${rooms.createdAt}))), 0) / 3600.0 + 2,
       1.5
     )
   )`;
+  if (preferLanguage === undefined) return base;
+  return sql`(${base} * case when ${rooms.language} = ${preferLanguage} then ${LANGUAGE_MATCH_BOOST} else 1.0 end)`;
+}
+
+/**
+ * How much a room in the viewer's own language outranks an otherwise equal one.
+ * A nudge, not a wall: a much busier room in another language still ranks first.
+ */
+export const LANGUAGE_MATCH_BOOST = 1.5;
+
+/**
+ * The primary language subtag of a BCP-47 tag (`es-MX` → `es`), lowercased, or
+ * `undefined` when the value is not one (`rooms_language_check`'s shape).
+ */
+export function parseLanguageCode(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const primary = value.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+  return /^[a-z]{2,3}$/.test(primary) ? primary : undefined;
+}
+
+/** `?category=` / a body field, or `undefined` when it is not one of {@link ROOM_CATEGORIES}. */
+export function parseRoomCategory(value: unknown): RoomCategory | undefined {
+  return typeof value === 'string' && (ROOM_CATEGORIES as readonly string[]).includes(value)
+    ? (value as RoomCategory)
+    : undefined;
 }
 
 /**
@@ -216,6 +252,8 @@ export async function listRooms(
   if (options.type !== undefined) conditions.push(eq(rooms.type, options.type));
   if (options.ownerType !== undefined) conditions.push(eq(rooms.ownerType, options.ownerType));
   if (options.houseId !== undefined) conditions.push(eq(rooms.houseId, options.houseId));
+  if (options.category !== undefined) conditions.push(eq(rooms.category, options.category));
+  if (options.language !== undefined) conditions.push(eq(rooms.language, options.language));
 
   if (options.excludeHouseIds !== undefined && options.excludeHouseIds.length > 0) {
     /**
@@ -246,7 +284,7 @@ export async function listRooms(
     .where(and(...conditions));
   if (order === 'trending') {
     return query
-      .orderBy(desc(roomTrendingScore()), descNullsLast(rooms.createdAt))
+      .orderBy(desc(roomTrendingScore(options.preferLanguage)), descNullsLast(rooms.createdAt))
       .limit(options.limit);
   }
   if (order === 'started') {
@@ -255,6 +293,20 @@ export async function listRooms(
       .limit(options.limit);
   }
   return query.orderBy(descNullsLast(rooms.createdAt)).limit(options.limit);
+}
+
+/** The category of the host's latest categorised room — their own habit, a room default. */
+export async function findLatestCategoryForHost(
+  host: string,
+  db: DbOrTransaction = getDb(),
+): Promise<RoomCategory | undefined> {
+  const [row] = await db
+    .select({ category: rooms.category })
+    .from(rooms)
+    .where(and(eq(rooms.host, host), eq(rooms.archived, false), sql`${rooms.category} is not null`))
+    .orderBy(descNullsLast(rooms.createdAt))
+    .limit(1);
+  return row?.category ?? undefined;
 }
 
 /** The minimal live-room shape the live-badge feed needs. */
@@ -379,6 +431,10 @@ export interface CreateRoomInput {
   readonly speakerPermission: SpeakerPermission;
   readonly recordingEnabled?: boolean;
   readonly seriesId?: string | null;
+  readonly category?: RoomCategory | null;
+  readonly language?: string | null;
+  /** The radio station this room broadcasts (`radio_stations`); null for an ordinary room. */
+  readonly radioStationId?: string | null;
 }
 
 export async function createRoom(
@@ -405,6 +461,9 @@ export async function createRoom(
       speakerPermission: input.speakerPermission,
       recordingEnabled: input.recordingEnabled ?? true,
       seriesId: input.seriesId ?? null,
+      category: input.category ?? null,
+      language: input.language ?? null,
+      radioStationId: input.radioStationId ?? null,
     })
     .returning(ROOM_ALL_COLUMNS);
 

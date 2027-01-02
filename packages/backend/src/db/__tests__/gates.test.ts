@@ -2396,6 +2396,7 @@ describe('rooms and live schema (Task 6)', () => {
     'room_media_queue_items',
     'recordings',
     'room_user_preferences',
+    'radio_stations',
   ];
 
   /**
@@ -4321,7 +4322,14 @@ describe('deploy-phase ordering (post-genesis)', () => {
     // docs/architecture/first-party-platform.md; runtime always checks actual DB state.
     // 0041 was applied in production on 2026-11-14 (the ledger's 42nd row,
     // read-only), so it closes the next window.
-    const completed = ['0038_retire_legacy_image_storage', '0041_retire_episode_ingest_tickets'];
+    // 0044 closes the window after it: 0043 (post) was applied in production on
+    // 2026-11-14 and 0044 by the "Deploy to AWS" run for 67dcbf11 (2027-01-02, success), so
+    // the additive 0045 that follows is a new `pre`.
+    const completed = [
+      '0038_retire_legacy_image_storage',
+      '0041_retire_episode_ingest_tickets',
+      '0044_backfill_track_primary_genre',
+    ];
     let windowStart = LAST_GENESIS_MIGRATION_TAG;
     for (const tag of completed) {
       const startIndex = entries.findIndex((entry) => entry.tag === windowStart);

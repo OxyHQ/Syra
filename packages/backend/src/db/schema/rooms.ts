@@ -219,6 +219,28 @@ export const ROOM_OWNER_TYPES = ['profile', 'house', 'agora'] as const;
 /** `models/Room.ts` `BroadcastKind` — only meaningful when `type = 'broadcast'`. */
 export const ROOM_BROADCAST_KINDS = ['user', 'agora'] as const;
 
+/**
+ * What a room is about, for the listing filter and recommendations. One closed
+ * set, shared by a hand-made room (the picker) and a radio room (the station's
+ * config), so the same filter finds both.
+ */
+export const ROOM_CATEGORIES = [
+  'news',
+  'music',
+  'talk',
+  'sports',
+  'culture',
+  'education',
+  'technology',
+  'business',
+  'entertainment',
+  'lifestyle',
+  'other',
+] as const;
+
+/** A primary language subtag (`es`, `en`, `fil`): what `rooms.language` may hold. */
+export const LANGUAGE_CODE_PATTERN = '^[a-z]{2,3}$';
+
 /** `models/Room.ts` `SpeakerPermission`. */
 export const ROOM_SPEAKER_PERMISSIONS = ['everyone', 'followers', 'invited'] as const;
 
@@ -258,6 +280,11 @@ const ROOM_DESCRIPTION_MAX_LENGTH = 500;
 const ROOM_TOPIC_MAX_LENGTH = 100;
 const ROOM_STREAM_TITLE_MAX_LENGTH = 200;
 const ROOM_STREAM_DESCRIPTION_MAX_LENGTH = 500;
+
+/** Bounds of a radio station's config. */
+const RADIO_STATION_NAME_MAX_LENGTH = 120;
+const RADIO_URL_MAX_LENGTH = 2048;
+const RADIO_LICENCE_NAME_MAX_LENGTH = 120;
 
 /** `models/Series.ts:93-110,144-154`. */
 const SERIES_TITLE_MAX_LENGTH = 200;
@@ -484,6 +511,106 @@ export const series = pgTable(
   ],
 );
 
+// ── radio stations ────────────────────────────────────────────────────────
+
+/**
+ * `radio_stations` — an official radio broadcast an admin has attached to a
+ * profile, played into a Live Room through the existing LiveKit URL-ingress
+ * path (`createRoomUrlIngress`): the station's own server is pulled by LiveKit,
+ * nothing is re-encoded by Syra and nothing is recorded.
+ *
+ * `profile_oxy_user_id` is the profile the room is hosted as: an imported
+ * Fediverse/Bluesky profile is an Oxy account of type `federated` (Mention's
+ * `federated_actors.oxy_user_id`), the same no-foreign-key Oxy account id every
+ * `host` column here holds. One station per profile (the unique index).
+ *
+ * `claimed_by_oxy_user_id` mirrors `podcasts`/`catalog_entities`: null while the
+ * profile is only imported, the real owner's Oxy account once an admin records
+ * the claim. From then on that account may switch the station off or remove it;
+ * it cannot switch it on again after an admin disabled it (`admin_disabled_at`).
+ *
+ * The station never turns on by itself: `enabled` needs `terms_checked_at`, the
+ * moment an admin confirmed the station's terms allow rebroadcasting. The CHECK
+ * is the database's copy of the route's refusal.
+ */
+export const radioStations = pgTable(
+  'radio_stations',
+  {
+    id: generatedId(),
+    /** The Oxy account the radio room is hosted as — no foreign key. */
+    profileOxyUserId: text().notNull(),
+    /** An Oxy account id — no foreign key. Set when an admin records the claim. */
+    claimedByOxyUserId: text(),
+    stationName: text().notNull(),
+    /** The station's own site or player; the room links to it, never to the stream. */
+    officialSiteUrl: text().notNull(),
+    /** The stream LiveKit pulls. Internal: registered in `PROTECTED_COLUMNS_BY_TABLE`. */
+    streamUrl: text().notNull(),
+    /**
+     * The licence a station broadcasts under (`CC BY-NC-SA 4.0`) and where it is
+     * written, for a station whose licence asks to be named. Both or neither: a
+     * licence shown without its link, or a link without a name, says nothing.
+     */
+    licenceName: text(),
+    licenceUrl: text(),
+    category: text({ enum: ROOM_CATEGORIES }),
+    language: text(),
+    enabled: boolean().notNull().default(false),
+    /** When an admin confirmed the station's terms allow this. Required to enable. */
+    termsCheckedAt: timestamptz(),
+    /** Set by an admin's disable; only an admin clears it. */
+    adminDisabledAt: timestamptz(),
+    /** An Oxy account id — no foreign key. The admin who attached the station. */
+    createdByOxyUserId: text().notNull(),
+    /** The last time the stream could not be started or dropped; cleared when it plays. */
+    lastErrorAt: timestamptz(),
+    /**
+     * The reconciler's backoff: how many restarts in a row the station has needed
+     * since it was last seen healthy, and the earliest the next one may begin
+     * (`services/radioStations/radioRooms.ts`). The same `retry_at` is the lease
+     * that lets only one API instance restart a station at a time.
+     */
+    failureCount: integer().notNull().default(0),
+    retryAt: timestamptz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'radio_stations_category_check',
+      sql`${t.category} is null or ${t.category} in (${sql.raw(inList(ROOM_CATEGORIES))})`,
+    ),
+    check(
+      'radio_stations_language_check',
+      sql`${t.language} is null or ${t.language} ~ '${sql.raw(LANGUAGE_CODE_PATTERN)}'`,
+    ),
+    check(
+      'radio_stations_enabled_needs_terms_check',
+      sql`${t.enabled} = false or (${t.termsCheckedAt} is not null and ${t.adminDisabledAt} is null)`,
+    ),
+    check(
+      'radio_stations_station_name_length_check',
+      sql`char_length(${t.stationName}) between 1 and ${sql.raw(String(RADIO_STATION_NAME_MAX_LENGTH))}`,
+    ),
+    check(
+      'radio_stations_urls_length_check',
+      sql`char_length(${t.officialSiteUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))} and char_length(${t.streamUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))}`,
+    ),
+    check(
+      'radio_stations_licence_check',
+      sql`(${t.licenceName} is null) = (${t.licenceUrl} is null) and (${t.licenceName} is null or (char_length(${t.licenceName}) between 1 and ${sql.raw(String(RADIO_LICENCE_NAME_MAX_LENGTH))} and char_length(${t.licenceUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))}))`,
+    ),
+    check('radio_stations_failure_count_check', sql`${t.failureCount} >= 0`),
+    unique('radio_stations_profile_oxy_user_id_key').on(t.profileOxyUserId),
+    // The reconciler reads every enabled station each minute.
+    index('radio_stations_enabled_idx').on(t.enabled).where(sql`${t.enabled} = true`),
+    // The claimant's own "my stations" lookup.
+    index('radio_stations_claimed_by_idx')
+      .on(t.claimedByOxyUserId)
+      .where(sql`${t.claimedByOxyUserId} is not null`),
+  ],
+);
+
 // ── rooms ─────────────────────────────────────────────────────────────────
 
 export const rooms = pgTable(
@@ -560,6 +687,16 @@ export const rooms = pgTable(
     // ── Content ───────────────────────────────────────────────────────────
     /** Free text. NOT `Room.topicId`, which is dropped — see the file-level doc comment. */
     topic: text(),
+    /** What the room is about; null for a room made before categories existed. */
+    category: text({ enum: ROOM_CATEGORIES }),
+    /** The language spoken (a primary subtag, `es`); null when not stated. */
+    language: text(),
+    /**
+     * Set when this room is a radio broadcast (`radio_stations`): the room plays
+     * the station's own stream and says so. `SET NULL` on a station's removal —
+     * the station's removal ends its rooms first, so a surviving row is history.
+     */
+    radioStationId: text().references(() => radioStations.id, { onDelete: 'set null' }),
     tags: text().array().notNull().default(sql`array[]::text[]`),
     archived: boolean().notNull().default(false),
     /**
@@ -650,6 +787,14 @@ export const rooms = pgTable(
       'rooms_broadcast_speaker_permission_check',
       sql`${t.type} <> 'broadcast' or ${t.speakerPermission} = 'invited'`,
     ),
+    check(
+      'rooms_category_check',
+      sql`${t.category} is null or ${t.category} in (${sql.raw(inList(ROOM_CATEGORIES))})`,
+    ),
+    check(
+      'rooms_language_check',
+      sql`${t.language} is null or ${t.language} ~ '${sql.raw(LANGUAGE_CODE_PATTERN)}'`,
+    ),
     check('rooms_max_participants_check', sql`${t.maxParticipants} between 1 and 10000`),
     check('rooms_stats_peak_listeners_check', sql`${t.statsPeakListeners} >= 0`),
     check('rooms_stats_total_joined_check', sql`${t.statsTotalJoined} >= 0`),
@@ -727,6 +872,16 @@ export const rooms = pgTable(
       .on(t.type, t.status, t.createdAt.desc())
       .where(sql`${t.archived} = false`),
     // The global listing's `?ownerType=` filter, e.g. every agora broadcast.
+    // The global listing's `?category=` filter on the live rooms.
+    index('rooms_category_status_created_at_idx')
+      .on(t.category, t.status, t.createdAt.desc())
+      .where(sql`${t.archived} = false and ${t.category} is not null`),
+    /**
+     * Support for `radio_stations`' `ON DELETE SET NULL` on `radio_station_id`, and
+     * the lookup of a station's live room. NON-PARTIAL on the constraint's terms,
+     * like the other constraint-support indexes here.
+     */
+    index('rooms_radio_station_id_idx').on(t.radioStationId),
     index('rooms_owner_type_type_status_created_at_idx')
       .on(t.ownerType, t.type, t.status, t.createdAt.desc())
       .where(sql`${t.archived} = false`),

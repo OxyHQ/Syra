@@ -11,6 +11,8 @@ export type {
   RoomTemplate,
   RoomAttachment,
   RoomAttachmentData,
+  RoomCategory,
+  RoomRadio,
   ParticipantsUpdateData,
   MuteUpdateData,
   SpeakerRequestData,
@@ -77,7 +79,9 @@ export { useRoomManager } from './hooks/useRoomManager';
 export { useActiveSpeakers } from './hooks/useActiveSpeakers';
 
 // Components
+export { ROOM_CATEGORIES } from './validation';
 export { RoomCard } from './components/RoomCard';
+export { RadioNotice } from './components/RadioNotice';
 export { LiveRoomSheet } from './components/LiveRoomSheet';
 export { MiniRoomBar, MINI_BAR_HEIGHT } from './components/MiniRoomBar';
 export { StreamConfigModal } from './components/StreamConfigModal';

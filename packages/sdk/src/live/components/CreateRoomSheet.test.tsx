@@ -37,6 +37,7 @@ mock.module('react-native', () => ({
     ),
   StyleSheet: { create: <T,>(styles: T) => styles },
   AccessibilityInfo: { announceForAccessibility: (m: string) => announce(m) },
+  Linking: { openURL: async () => {} },
 }));
 mock.module('@expo/vector-icons/createIconSet', () => ({
   default: () => (props: { name: string }) => React.createElement('glyph', props),
@@ -256,5 +257,41 @@ describe('CreateRoomSheet choices', () => {
       ),
     );
     expect(speakers.map((r) => r.props.accessibilityState.checked)).toEqual([false, false, true]);
+  });
+});
+
+describe('CreateRoomSheet category and language', () => {
+  const choice = (renderer: Renderer, testID: string) =>
+    renderer.root.find((n) => n.props.testID === testID && typeof n.type !== 'string');
+
+  test('sends neither when none was picked, so the backend infers them from the profile', async () => {
+    createRoom.mockImplementation(async () => ({ id: 'room-1' }));
+    const { typeTitle, press } = await renderSheet();
+    await typeTitle('Friday jam');
+    await press('Start Now');
+
+    const [payload] = createRoom.mock.calls[0] as [Record<string, unknown>];
+    expect(payload.category).toBeUndefined();
+    expect(payload.language).toBeUndefined();
+  });
+
+  test('sends the picked category and language, and a second tap un-picks', async () => {
+    createRoom.mockImplementation(async () => ({ id: 'room-1' }));
+    const { renderer, typeTitle, press } = await renderSheet();
+    await typeTitle('Friday jam');
+
+    await act(async () => choice(renderer, 'create-room-category-sports').props.onPress());
+    await act(async () => choice(renderer, 'create-room-language-es').props.onPress());
+    expect(choice(renderer, 'create-room-category-sports').props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(choice(renderer, 'create-room-language-es').props.accessibilityState.checked).toBe(true);
+    await press('Start Now');
+    expect(createRoom.mock.calls[0]?.[0]).toMatchObject({ category: 'sports', language: 'es' });
+
+    await act(async () => choice(renderer, 'create-room-category-sports').props.onPress());
+    expect(choice(renderer, 'create-room-category-sports').props.accessibilityState.checked).toBe(
+      false,
+    );
   });
 });

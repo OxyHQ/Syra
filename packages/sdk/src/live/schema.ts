@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Same } from '../schema';
 import {
+  ROOM_CATEGORIES,
   underscoreIdAsId,
   type GenerateStreamKeyResponse,
   type House,
@@ -80,6 +81,17 @@ export const ZRoom = withUnderscoreIdFallback(
 
       // Content
       topic: z.string().nullish(),
+      category: z.enum(ROOM_CATEGORIES).nullish(),
+      language: z.string().nullish(),
+      radio: z
+        .object({
+          id: z.string(),
+          stationName: z.string(),
+          officialSiteUrl: z.string(),
+          licence: z.object({ name: z.string(), url: z.string() }).nullish(),
+        })
+        .passthrough()
+        .nullish(),
       tags: z.array(z.string()).optional(),
       archived: z.boolean().optional().default(false),
       seriesId: z.string().nullish(),

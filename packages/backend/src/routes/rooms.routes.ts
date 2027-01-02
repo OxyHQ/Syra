@@ -14,6 +14,8 @@ import {
   findRoomById,
   findRoomQueue,
   listRooms,
+  parseLanguageCode,
+  parseRoomCategory,
   parseRoomListingOrder,
   replaceRoomStreamAndQueue,
   stopRoomStreamFields,
@@ -43,7 +45,9 @@ import {
   findLiveVisibility,
   setLiveVisibility,
 } from '../db/rooms/preferences';
+import { findRadioStationsByIds, toPublicRadio } from '../db/rooms/radio';
 import { stripInternalStreamFields, roomWithInternalStreamFields } from '../db/rooms/serialize';
+import { inferRoomDefaults } from '../services/rooms/roomDefaults';
 import {
   BroadcastKind,
   DEFAULT_LIVE_VISIBILITY,
@@ -119,6 +123,24 @@ interface IngressReplacementResult {
 /** Look a room up only when the id could name one — see `isLiveEntityId`. */
 async function loadRoom(id: string): Promise<RoomWithCredentials | undefined> {
   return isLiveEntityId(id) ? findRoomById(id) : undefined;
+}
+
+/**
+ * The radio a page of rooms broadcasts, by room id — one read for the page. A
+ * room that is not a radio broadcast is absent from the map.
+ */
+async function radioByRoomId(
+  list: readonly { id: string; radioStationId: string | null }[],
+): Promise<Map<string, ReturnType<typeof toPublicRadio>>> {
+  const stations = await findRadioStationsByIds(
+    list.flatMap((room) => (room.radioStationId ? [room.radioStationId] : [])),
+  );
+  const byRoom = new Map<string, ReturnType<typeof toPublicRadio>>();
+  for (const room of list) {
+    const station = room.radioStationId ? stations.get(room.radioStationId) : undefined;
+    if (station) byRoom.set(room.id, toPublicRadio(station));
+  }
+  return byRoom;
 }
 
 /**
@@ -308,7 +330,7 @@ type ApplyUrlIngressOutcome =
  * stream fields. That is the behaviour the routes rely on: a failed start never reaches here, so the persisted queue keeps its head for a
  * retry.
  */
-async function applyUrlIngressToRoom(
+export async function applyUrlIngressToRoom(
   room: RoomWithCredentials,
   id: string,
   meta: UrlIngressMeta,
@@ -413,6 +435,8 @@ const HLS_PLAYLIST_CONTENT_TYPES: ReadonlySet<string> = new Set([
 const OPAQUE_BINARY_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'application/octet-stream',
   'binary/octet-stream',
+  // An Ogg stream served as `application/ogg` (an Icecast/giss.tv radio in Vorbis).
+  'application/ogg',
 ]);
 
 function isPlayableAudioContentType(family: string): boolean {
@@ -423,7 +447,7 @@ function isPlayableAudioContentType(family: string): boolean {
   );
 }
 
-type AudioUrlValidation = { ok: true } | { ok: false; status: 400 | 502; message: string };
+export type AudioUrlValidation = { ok: true } | { ok: false; status: 400 | 502; message: string };
 
 /**
  * SSRF-guarded, bounded pre-ingress probe of a resolved audio URL. Confirms the
@@ -438,7 +462,7 @@ type AudioUrlValidation = { ok: true } | { ok: false; status: 400 | 502; message
  *    is invalid for our purposes);
  *  - unreachable / timeout / upstream 5xx → `502`.
  */
-async function validatePlayableAudioUrl(url: string): Promise<AudioUrlValidation> {
+export async function validatePlayableAudioUrl(url: string): Promise<AudioUrlValidation> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AUDIO_URL_VALIDATION_TIMEOUT_MS);
   try {
@@ -922,7 +946,7 @@ async function stopRecordingForRoom(room: RoomWithCredentials, reason: string = 
  * a live room all close it here, so none of them leaves people in a dead room.
  * `undefined` when the row is gone.
  */
-async function closeLiveSession(
+export async function closeLiveSession(
   room: RoomWithCredentials,
   lifecycle: UpdateRoomInput,
   reason: 'room_ended' | 'room_stopped' | 'room_deleted',
@@ -976,6 +1000,8 @@ router.post('/', async (req: AuthRequest, res: Response) => {
       broadcastKind,
       houseId,
       recordingEnabled,
+      category,
+      language,
     } = req.body;
 
     if (!userId) {
@@ -1019,6 +1045,25 @@ router.post('/', async (req: AuthRequest, res: Response) => {
           .status(403)
           .json({ message: 'You must be a host or higher in this house to create rooms' });
       }
+    }
+
+    // Category and language: a value the client sent must be a known one; one it
+    // left out comes from the host's profile (`inferRoomDefaults`).
+    let roomCategory = parseRoomCategory(category);
+    if (category != null && !roomCategory) {
+      return res.status(400).json({ message: 'category is not a known category' });
+    }
+    let roomLanguage = parseLanguageCode(language);
+    if (language != null && !roomLanguage) {
+      return res.status(400).json({ message: 'language must be a language code such as "es"' });
+    }
+    if (!roomCategory || !roomLanguage) {
+      const inferred = await inferRoomDefaults(userId, {
+        category: !roomCategory,
+        language: !roomLanguage,
+      });
+      roomCategory ??= inferred.category;
+      roomLanguage ??= inferred.language;
     }
 
     // Validate scheduledStart if provided
@@ -1069,6 +1114,8 @@ router.post('/', async (req: AuthRequest, res: Response) => {
       tags: Array.isArray(tags) ? tags.map((t: unknown) => String(t).trim()).filter(Boolean) : [],
       speakerPermission: roomSpeakerPermission,
       recordingEnabled: recordingEnabled !== false, // default true
+      category: roomCategory ?? null,
+      language: roomLanguage ?? null,
     });
 
     logger.info(
@@ -1107,6 +1154,9 @@ router.post('/', async (req: AuthRequest, res: Response) => {
 router.get('/', async (req: AuthRequest, res: Response) => {
   try {
     const { status, host, type, ownerType, houseId, limit = '20', cursor } = req.query;
+    const category = parseRoomCategory(req.query.category);
+    const language = parseLanguageCode(req.query.language);
+    const preferLanguage = parseLanguageCode(req.query.preferLanguage);
 
     const limitNum = Math.min(Math.max(parseInt(limit as string, 10) || 20, 1), 100);
     const following = req.query.following === 'true';
@@ -1142,6 +1192,10 @@ router.get('/', async (req: AuthRequest, res: Response) => {
           ? (ownerType as OwnerType)
           : undefined,
       houseId: typeof houseId === 'string' ? houseId : undefined,
+      // Like `status` and `type` above, a value that is not a known one is ignored.
+      category,
+      language,
+      preferLanguage,
       excludeHouseIds: hiddenHouseIds,
       hostOrSpeakerIn: followedIds,
       order,
@@ -1155,8 +1209,11 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     const nextCursor =
       hasMore && roomsToReturn.length > 0 ? roomsToReturn[roomsToReturn.length - 1].id : undefined;
 
+    const radio = await radioByRoomId(roomsToReturn);
     res.json({
-      rooms: roomsToReturn.map((room) => stripInternalStreamFields(room)),
+      rooms: roomsToReturn.map((room) =>
+        stripInternalStreamFields(room, undefined, radio.get(room.id)),
+      ),
       hasMore,
       nextCursor,
     });
@@ -1370,11 +1427,12 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
     const canViewInternalStreamFields = userId ? await canManageRoom(room, userId) : false;
 
     const queue = await findRoomQueue(room.id);
+    const radio = (await radioByRoomId([room])).get(room.id);
 
     res.json({
       room: canViewInternalStreamFields
-        ? roomWithInternalStreamFields(room, queue)
-        : stripInternalStreamFields(room, queue),
+        ? { ...roomWithInternalStreamFields(room, queue), ...(radio ? { radio } : {}) }
+        : stripInternalStreamFields(room, queue, radio),
     });
   } catch (error) {
     logger.error('Error fetching room:', {

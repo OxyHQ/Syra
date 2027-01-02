@@ -12,6 +12,8 @@ export type {
   Recurrence,
   RoomTemplate,
   RoomAttachment,
+  RoomCategory,
+  RoomRadio,
 } from './validation';
 
 /**
