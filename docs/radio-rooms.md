@@ -7,7 +7,7 @@ takedown form on oxy.so.
 
 ## How the audio travels
 
-Two modes, decided by the stream URL (`radioPlaybackMode`, shown as `radio.playback`):
+Three modes (`radioPlaybackMode`); a station's own `playback` wins, otherwise the stream URL decides (https `direct`, http `ingress`). The public room shows `direct` or `ingress` in `radio.playback`:
 
 - **`direct`: an `https:` stream.** The room carries the station's own stream URL
   (`radio.streamUrl`) and the listener's app plays it straight from the station:
@@ -15,6 +15,14 @@ Two modes, decided by the stream URL (`radioPlaybackMode`, shown as `radio.playb
   cached or stripped of anything, and a signed-out visitor can listen (there is no
   LiveKit token to get; `POST /rooms/:id/token` answers `radio_room`). The client plays
   HLS inline too (hls.js on the web, the platform player on a phone).
+- **`relay`: a stream no browser can play itself** (`http:` on an `https:` page, a
+  broken TLS chain). `GET /api/radio-stations/:id/stream` passes the station's bytes
+  through, unchanged: only a registered, enabled station set to `relay` answers (there is
+  no URL in the request, so it cannot be pointed anywhere), the upstream goes through the
+  SSRF guard (every hop's address, TLS verified for `https:`), nothing is recorded, cached
+  (`no-store`), re-encoded or edited, the listener's address never reaches the station,
+  and a cap of 200 relayed listeners per API instance bounds the cost. The room shows it as
+  `direct` with the relay URL, so clients play it like any other.
 - **`ingress`: an `http:`-only stream.** A browser refuses `http:` audio on an
   `https:` page, so LiveKit's URL ingress (`applyUrlIngressToRoom`, after the
   SSRF-guarded `validatePlayableAudioUrl` probe) pulls it into the room and a signed-in
@@ -117,7 +125,7 @@ link). An entry is
   "category": "news", "language": "en", "termsChecked": true }
 ```
 
-plus `licenceName` and `licenceUrl` for a station that broadcasts under a licence that
+plus `playback` (`direct`, `ingress` or `relay`; leave it out to let the URL decide), `licenceName` and `licenceUrl` for a station that broadcasts under a licence that
 asks to be credited (the room then names the station and links the licence).
 `termsChecked` is the operator's confirmation that the station's terms allow this; it is
 what makes `terms_checked_at` and lets the station switch on.
@@ -132,6 +140,8 @@ bun run attach:radio-station -- --file=stations.json --operator=<id> --apply [--
 COMMAND_JSON='["bun","packages/backend/dist/src/scripts/attachRadioStation.js","--url=<presigned https URL>","--operator=<id>","--apply"]' \
   bash .github/scripts/run-one-shot-ecs-task.sh
 ```
+
+Changing a station's data updates its room in place: it keeps its id and its listen URL (the title, category and language are rewritten; an `ingress` station gets its new stream on the same room).
 
 `--clear-admin-disable` switches on a station an admin disabled (refused without it).
 

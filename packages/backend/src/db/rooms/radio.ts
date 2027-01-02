@@ -17,7 +17,7 @@
 
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { getDb, type DbOrTransaction } from '../postgres';
-import { radioStations, rooms } from '../schema/rooms';
+import { RADIO_PLAYBACK_MODES, radioStations, rooms } from '../schema/rooms';
 import type { RoomCategory } from './types';
 
 export type RadioStationRow = typeof radioStations.$inferSelect;
@@ -26,18 +26,29 @@ export type RadioStationRow = typeof radioStations.$inferSelect;
 
 /**
  * How a station's audio reaches a listener.
- *  - `direct`: the listener's app plays the station's own stream (an `https:` URL: a
- *    browser refuses `http:` audio on an `https:` page). Nothing passes through
- *    Syra or LiveKit, so it is not proxied, recorded, re-encoded or cached, and no
- *    sign-in is needed.
- *  - `ingress`: an `http:`-only stream LiveKit pulls into the room (its URL ingress;
- *    a signed-in listener joins the room). It works for a stream that does not
- *    announce ICY metadata (`icy-metaint`), which LiveKit cannot take.
+ *  - `direct`: the listener's app plays the station's own `https:` stream. Nothing
+ *    passes through Syra or LiveKit, so it is not proxied, recorded, re-encoded or
+ *    cached, and no sign-in is needed.
+ *  - `relay`: a stream a browser cannot play itself (`http:` on an `https:` page, a
+ *    broken TLS chain): Syra's HTTPS stream endpoint passes its bytes through,
+ *    unchanged, for a registered, enabled station only. Clients treat it as `direct`.
+ *  - `ingress`: an `http:`-only stream LiveKit pulls into the room (a signed-in or
+ *    anonymous listener joins it). LiveKit cannot take ICY metadata (`icy-metaint`).
+ * A station's own `playback` wins; otherwise the URL decides: https direct, http ingress.
  */
-export type RadioPlayback = 'direct' | 'ingress';
+export type RadioPlayback = (typeof RADIO_PLAYBACK_MODES)[number];
 
-export function radioPlaybackMode(streamUrl: string): RadioPlayback {
-  return new URL(streamUrl).protocol === 'https:' ? 'direct' : 'ingress';
+export function radioPlaybackMode(
+  station: Pick<RadioStationRow, 'streamUrl' | 'playback'>,
+): RadioPlayback {
+  if (station.playback) return station.playback;
+  return new URL(station.streamUrl).protocol === 'https:' ? 'direct' : 'ingress';
+}
+
+/** The HTTPS endpoint a `relay` station is played from. */
+export function radioRelayUrl(stationId: string): string {
+  const origin = (process.env.STREAM_KEY_BASE_URL || 'https://api.syra.fm').replace(/\/+$/, '');
+  return `${origin}/api/radio-stations/${stationId}/stream`;
 }
 
 /** What a room says about the radio it broadcasts. */
@@ -45,15 +56,27 @@ export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
-  playback: RadioPlayback;
+  /** `direct`: the app plays `streamUrl`. `ingress`: join the room on LiveKit. (A `relay` station reads as `direct`.) */
+  playback: 'direct' | 'ingress';
   /**
-   * For `direct` playback only: the station's own stream, played by the listener's
-   * app straight from the station (nothing is relayed through Syra or LiveKit). An
-   * `ingress` station's URL stays private, as a room's stream URL always was.
+   * For `direct` playback: the URL the listener's app plays, the station's own
+   * stream or, for a `relay` station, Syra's HTTPS stream endpoint. An `ingress`
+   * station's URL stays private, as a room's stream URL always was.
    */
   streamUrl?: string;
   /** The licence the station broadcasts under, when it asks to be credited. */
   licence?: { name: string; url: string };
+}
+
+function playbackFields(station: RadioStationRow): Pick<PublicRadio, 'playback' | 'streamUrl'> {
+  switch (radioPlaybackMode(station)) {
+    case 'direct':
+      return { playback: 'direct', streamUrl: station.streamUrl };
+    case 'relay':
+      return { playback: 'direct', streamUrl: radioRelayUrl(station.id) };
+    default:
+      return { playback: 'ingress' };
+  }
 }
 
 export function toPublicRadio(station: RadioStationRow): PublicRadio {
@@ -61,8 +84,7 @@ export function toPublicRadio(station: RadioStationRow): PublicRadio {
     id: station.id,
     stationName: station.stationName,
     officialSiteUrl: station.officialSiteUrl,
-    playback: radioPlaybackMode(station.streamUrl),
-    ...(radioPlaybackMode(station.streamUrl) === 'direct' ? { streamUrl: station.streamUrl } : {}),
+    ...playbackFields(station),
     ...(station.licenceName && station.licenceUrl
       ? { licence: { name: station.licenceName, url: station.licenceUrl } }
       : {}),
@@ -74,6 +96,7 @@ export interface AdminRadioStation extends PublicRadio {
   profileOxyUserId: string;
   claimedByOxyUserId: string | null;
   streamUrl: string;
+  playbackMode: RadioPlayback;
   licenceName: string | null;
   licenceUrl: string | null;
   category: RoomCategory | null;
@@ -94,6 +117,7 @@ export function toAdminRadioStation(station: RadioStationRow): AdminRadioStation
     profileOxyUserId: station.profileOxyUserId,
     claimedByOxyUserId: station.claimedByOxyUserId,
     streamUrl: station.streamUrl,
+    playbackMode: radioPlaybackMode(station),
     licenceName: station.licenceName,
     licenceUrl: station.licenceUrl,
     category: station.category,
@@ -166,6 +190,7 @@ export interface InsertRadioStationInput {
   readonly stationName: string;
   readonly officialSiteUrl: string;
   readonly streamUrl: string;
+  readonly playback?: RadioPlayback | null;
   readonly licenceName?: string | null;
   readonly licenceUrl?: string | null;
   readonly category?: RoomCategory | null;
@@ -191,6 +216,7 @@ export async function insertRadioStation(
       stationName: input.stationName,
       officialSiteUrl: input.officialSiteUrl,
       streamUrl: input.streamUrl,
+      playback: input.playback ?? null,
       licenceName: input.licenceName ?? null,
       licenceUrl: input.licenceUrl ?? null,
       category: input.category ?? null,
@@ -209,6 +235,7 @@ export type UpdateRadioStationInput = Partial<{
   stationName: string;
   officialSiteUrl: string;
   streamUrl: string;
+  playback: RadioPlayback | null;
   licenceName: string | null;
   licenceUrl: string | null;
   category: RoomCategory | null;

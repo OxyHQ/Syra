@@ -7,6 +7,7 @@
  * Import this module BEFORE the code under test.
  */
 
+import { Readable } from 'node:stream';
 import { mock } from 'bun:test';
 import * as realLiveKit from '../utils/livekit';
 import * as realUpstream from '../utils/safeUpstreamFetch';
@@ -28,7 +29,12 @@ export const radioFakes = {
   /** Make LiveKit's status API fail, as an outage does. */
   livekitDown: false,
   /** What the station's server answers the probe with. */
-  upstream: { statusCode: 200, contentType: 'audio/mpeg' },
+  upstream: { statusCode: 200, contentType: 'audio/mpeg' } as {
+    statusCode: number;
+    contentType: string;
+    /** What the station sends; a relayed stream passes these bytes through. */
+    chunks?: Buffer[];
+  },
   counter: 0,
   on() {
     active = true;
@@ -78,13 +84,11 @@ mock.module('../utils/safeUpstreamFetch', () => ({
   ...realUpstream,
   fetchUpstreamFollowingRedirects: async (...args: Parameters<typeof realFetch>) => {
     if (!active) return realFetch(...args);
-    return {
-      response: {
-        statusCode: radioFakes.upstream.statusCode,
-        headers: { 'content-type': radioFakes.upstream.contentType },
-        destroy: () => {},
-      },
-      finalUrl: String(args[0]),
-    };
+    const { statusCode, contentType, chunks } = radioFakes.upstream;
+    const headers = { 'content-type': contentType };
+    const response = chunks
+      ? Object.assign(Readable.from(chunks), { statusCode, headers })
+      : { statusCode, headers, destroy: () => {} };
+    return { response, finalUrl: String(args[0]) } as Awaited<ReturnType<typeof realFetch>>;
   },
 }));

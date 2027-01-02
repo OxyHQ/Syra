@@ -12,9 +12,10 @@
  * without anyone signing in as it.
  */
 
-import type { RadioStationRow } from '../../db/rooms/radio';
+import type { RadioPlayback, RadioStationRow } from '../../db/rooms/radio';
 import {
   findLiveRoomIdsForStation,
+  radioPlaybackMode,
   findRadioStationByProfile,
   insertRadioStation,
   updateRadioStation,
@@ -28,10 +29,16 @@ import {
   parseLicence,
   parseOptionalCategory,
   parseOptionalLanguage,
+  parseOptionalPlayback,
   parseText,
   type Parsed,
 } from './radioInput';
-import { radioEnableBlocker, reconcileRadioStation, stopRadioRooms } from './radioRooms';
+import {
+  radioEnableBlocker,
+  reconcileRadioStation,
+  startRadioRoom,
+  syncRadioRoom,
+} from './radioRooms';
 
 /** One station as an operator writes it (a JSON object in the data file, or the flags). */
 export interface StationSpec {
@@ -42,6 +49,8 @@ export interface StationSpec {
   streamUrl: string;
   category?: RoomCategory;
   language?: string;
+  /** Leave out to let the stream URL decide (https direct, http LiveKit). */
+  playback?: RadioPlayback;
   licenceName?: string;
   licenceUrl?: string;
   /** The operator's confirmation that the station's terms allow this. Needed to switch it on. */
@@ -65,6 +74,8 @@ export function parseStationSpec(raw: unknown, label: string): Parsed<StationSpe
   if (!language.ok) return prefix(language.message);
   const licence = parseLicence(body.licenceName, body.licenceUrl);
   if (!licence.ok) return prefix(licence.message);
+  const playback = parseOptionalPlayback(body.playback);
+  if (!playback.ok) return prefix(playback.message);
   return {
     ok: true,
     value: {
@@ -74,6 +85,7 @@ export function parseStationSpec(raw: unknown, label: string): Parsed<StationSpe
       streamUrl: stream.value,
       ...(category.value ? { category: category.value } : {}),
       ...(language.value ? { language: language.value } : {}),
+      ...(playback.value ? { playback: playback.value } : {}),
       ...(licence.value ? { licenceName: licence.value.name, licenceUrl: licence.value.url } : {}),
       termsChecked: body.termsChecked === true,
     },
@@ -100,6 +112,7 @@ export interface AttachPlan {
   desired: {
     category: RoomCategory | null;
     language: string | null;
+    playback: RadioPlayback | null;
     licenceName: string | null;
     licenceUrl: string | null;
   };
@@ -120,6 +133,7 @@ export async function planAttach(
   const desired = {
     category,
     language,
+    playback: spec.playback ?? existing?.playback ?? null,
     licenceName: spec.licenceName ?? null,
     licenceUrl: spec.licenceUrl ?? null,
   };
@@ -131,6 +145,7 @@ export async function planAttach(
   differs('stationName', existing?.stationName, spec.stationName);
   differs('officialSiteUrl', existing?.officialSiteUrl, spec.officialSiteUrl);
   differs('streamUrl', existing?.streamUrl, spec.streamUrl);
+  differs('playback', existing?.playback ?? null, desired.playback);
   differs('category', existing?.category ?? null, desired.category);
   differs('language', existing?.language ?? null, desired.language);
   differs('licenceName', existing?.licenceName ?? null, desired.licenceName);
@@ -180,12 +195,14 @@ export async function applyAttach(
   const { spec, desired, existing } = plan;
 
   let station: RadioStationRow | undefined;
+  let streamChanged = false;
   if (!existing) {
     station = await insertRadioStation({
       profileOxyUserId: plan.profileOxyUserId,
       stationName: spec.stationName,
       officialSiteUrl: spec.officialSiteUrl,
       streamUrl: spec.streamUrl,
+      playback: desired.playback,
       licenceName: desired.licenceName,
       licenceUrl: desired.licenceUrl,
       category: desired.category,
@@ -196,26 +213,11 @@ export async function applyAttach(
     if (!station) throw new Error('the profile got a station while this ran; run it again');
   } else {
     station = existing;
-    const broadcastChanged = plan.changes.some((change) =>
-      [
-        'stationName',
-        'streamUrl',
-        'category',
-        'language',
-        'licenceName',
-        'licenceUrl',
-        'officialSiteUrl',
-      ].includes(change),
-    );
-    // The live room is built from these fields: end it so the next one is built from the new ones.
-    if (broadcastChanged) {
-      await updateRadioStation(station.id, { enabled: false });
-      await stopRadioRooms(station.id);
-    }
     const patch: UpdateRadioStationInput = {
       stationName: spec.stationName,
       officialSiteUrl: spec.officialSiteUrl,
       streamUrl: spec.streamUrl,
+      playback: desired.playback,
       licenceName: desired.licenceName,
       licenceUrl: desired.licenceUrl,
       category: desired.category,
@@ -224,6 +226,10 @@ export async function applyAttach(
       ...(options.clearAdminDisable ? { adminDisabledAt: null } : {}),
     };
     station = (await updateRadioStation(station.id, patch)) ?? station;
+    // The room keeps its id: what it shows is updated in place, and an `ingress`
+    // station whose stream changed gets the new ingress on the same room.
+    await syncRadioRoom(station);
+    streamChanged = plan.changes.includes('streamUrl') || plan.changes.includes('playback');
   }
 
   const enabled = await updateRadioStation(station.id, {
@@ -232,7 +238,10 @@ export async function applyAttach(
     failureCount: 0,
     retryAt: null,
   });
-  const reconcile = await reconcileRadioStation(enabled ?? station);
+  const current = enabled ?? station;
+  // An `ingress` station's new stream: replace the ingress on the room it already has.
+  if (streamChanged && radioPlaybackMode(current) === 'ingress') await startRadioRoom(current);
+  const reconcile = await reconcileRadioStation(current);
   const [roomId] = await findLiveRoomIdsForStation(station.id);
   return { stationId: station.id, roomId, reconcile };
 }

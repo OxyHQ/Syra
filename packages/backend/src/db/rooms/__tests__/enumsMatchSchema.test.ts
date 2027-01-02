@@ -129,7 +129,7 @@ describe('db/rooms/types enums match db/schema/rooms tuples', () => {
       if (name === 'MEDIA_QUEUE_KINDS') return false;
       // Value sets read as string-literal types (`RoomCategory`):
       // no call site spells a member, so an enum would be a second list to keep.
-      if (name === 'ROOM_CATEGORIES') return false;
+      if (name === 'ROOM_CATEGORIES' || name === 'RADIO_PLAYBACK_MODES') return false;
       return !covered.has(roomsSchema[name as keyof typeof roomsSchema] as readonly string[]);
     });
 

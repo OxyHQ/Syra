@@ -28,11 +28,16 @@ import { radioFakes } from '../test/radioFakes';
 import { clearDb, connectDb, disconnectDb } from '../test/postgres';
 import { stubComplianceReviewers } from '../test/complianceReview';
 import { createRoom, findRoomById, setRoomArchived } from '../db/rooms/rooms';
-import { findLiveRoomIdsForStation, findRadioStationById } from '../db/rooms/radio';
+import {
+  findLiveRoomIdsForStation,
+  findRadioStationById,
+  insertRadioStation,
+  updateRadioStation,
+} from '../db/rooms/radio';
 import { OwnerType, RoomStatus, RoomType, SpeakerPermission } from '../db/rooms/types';
 import { oxy } from '../oxyClient';
 import { closeIO, initializeIO } from '../utils/socket';
-import radioStationsRoutes from './radioStations.routes';
+import radioStationsRoutes, { radioStreamRouter, relayStreamsInUse } from './radioStations.routes';
 import roomsRoutes, { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } from './rooms.routes';
 
 const fakeIO = {
@@ -72,6 +77,7 @@ beforeAll(async () => {
     }
     next();
   };
+  app.use('/api/radio-stations', radioStreamRouter);
   app.use('/api/rooms', signIn, roomsRoutes);
   const gate: express.RequestHandler = (req, res, next) =>
     (req as AuthRequest).user ? next() : void res.status(401).json({ message: 'Unauthorized' });
@@ -490,5 +496,72 @@ describe('listening without signing in', () => {
     expect(statuses.slice(-3)).toEqual([429, 429, 429]);
     // A signed-in listener is not held by it.
     expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(200);
+  });
+});
+
+let relaySeed = 0;
+
+describe('the relayed stream', () => {
+  async function relayStation(
+    fields: Parameters<typeof updateRadioStation>[1] = {},
+    playback: 'relay' | 'direct' = 'relay',
+  ) {
+    const created = await insertRadioStation({
+      profileOxyUserId: `relay-${playback}-${(relaySeed += 1)}`,
+      stationName: 'Radio Relé',
+      officialSiteUrl: SITE,
+      streamUrl: 'http://stream.example.org/live.mp3',
+      playback,
+      termsCheckedAt: new Date(),
+      createdByOxyUserId: ADMIN,
+    });
+    if (!created) throw new Error('no station');
+    return (await updateRadioStation(created.id, { enabled: true, ...fields })) ?? created;
+  }
+  const get = (id: string) => fetch(`${baseUrl}/api/radio-stations/${id}/stream`);
+
+  it("passes the station's bytes through unchanged, uncached, and lets go of the counter", async () => {
+    const station = await relayStation();
+    const audio = [Buffer.from('ID3-frame-1-'), Buffer.from('frame-2-'), Buffer.from('frame-3')];
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg', chunks: audio };
+    const res = await get(station.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    expect(res.headers.get('cache-control')).toContain('no-store');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(Buffer.from(await res.arrayBuffer()).equals(Buffer.concat(audio))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(relayStreamsInUse()).toBe(0);
+  });
+
+  it('answers only for a registered, enabled station that is set to relay', async () => {
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'audio/mpeg',
+      chunks: [Buffer.from('x')],
+    };
+    const direct = await relayStation({}, 'direct');
+    expect((await get(direct.id)).status).toBe(404);
+    const off = await relayStation({ enabled: false });
+    expect((await get(off.id)).status).toBe(404);
+    const disabled = await relayStation({ enabled: false, adminDisabledAt: new Date() });
+    expect((await get(disabled.id)).status).toBe(404);
+    expect((await get('not-a-station')).status).toBe(404);
+  });
+
+  it('says so when the station is not answering as audio', async () => {
+    const station = await relayStation();
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'text/html',
+      chunks: [Buffer.from('<html>')],
+    };
+    expect((await get(station.id)).status).toBe(502);
+    radioFakes.upstream = {
+      statusCode: 503,
+      contentType: 'audio/mpeg',
+      chunks: [Buffer.from('x')],
+    };
+    expect((await get(station.id)).status).toBe(502);
   });
 });

@@ -14,6 +14,8 @@
  *    re-encoding or caching, and no sign-in. The reconciler checks that the stream
  *    still answers as audio and takes the room off the list after
  *    {@link RADIO_OFFLINE_AFTER} failed checks in a row; it returns with the stream.
+ *  - `relay`: as `direct`, for a stream a browser cannot play itself; Syra's HTTPS
+ *    stream endpoint passes it through unchanged (`routes/radioStations.routes.ts`).
  *  - `ingress` (an `http:`-only stream a browser could not play inline): LiveKit's
  *    URL ingress pulls it into the room, as a host's "add a stream" does. LiveKit
  *    cannot take a stream that announces ICY metadata (`icy-metaint`): it ends it
@@ -38,6 +40,7 @@ import {
   createRoom,
   findRoomById,
   stopRoomStreamFields,
+  updateRoom,
   type RoomWithCredentials,
 } from '../../db/rooms/rooms';
 import {
@@ -151,7 +154,7 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
       status: RoomStatus.LIVE,
       participants: [],
       speakers: [station.profileOxyUserId],
-      maxParticipants: radioPlaybackMode(station.streamUrl) === 'direct' ? 10000 : 500,
+      maxParticipants: radioPlaybackMode(station) === 'ingress' ? 500 : 10000,
       tags: [],
       speakerPermission: SpeakerPermission.INVITED,
       recordingEnabled: false,
@@ -161,7 +164,7 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
     });
   }
 
-  if (radioPlaybackMode(station.streamUrl) === 'direct') {
+  if (radioPlaybackMode(station) !== 'ingress') {
     await dropLegacyIngress(room);
   } else {
     const outcome = await applyUrlIngressToRoom(
@@ -183,6 +186,22 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
 
   if (opened) emitLiveRoomsUpdated('created');
   return { ok: true, roomId: room.id };
+}
+
+/**
+ * A station's data changed: what the room shows (its title, category, language) is
+ * updated in place, so the room keeps its id (its listen URL, its live badge on the
+ * profile). An `ingress` station whose stream changed gets the new ingress on the
+ * same room.
+ */
+export async function syncRadioRoom(station: RadioStationRow): Promise<void> {
+  for (const roomId of await findLiveRoomIdsForStation(station.id)) {
+    await updateRoom(roomId, {
+      title: station.stationName,
+      category: station.category,
+      language: station.language,
+    });
+  }
 }
 
 export type ReconcileResult =
@@ -219,7 +238,7 @@ export async function reconcileRadioStation(
   const [liveRoomId] = await findLiveRoomIdsForStation(station.id);
   const room = liveRoomId ? await findRoomById(liveRoomId) : undefined;
 
-  if (radioPlaybackMode(station.streamUrl) === 'ingress') {
+  if (radioPlaybackMode(station) === 'ingress') {
     return reconcileIngressStation(station, room, now);
   }
   if (room?.activeIngressId) await dropLegacyIngress(room);

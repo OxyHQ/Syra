@@ -297,6 +297,18 @@ describe('an http-only station, pulled in by LiveKit', () => {
   });
 });
 
+describe('a relayed station', () => {
+  it('plays like a direct one: a room with no ingress, listed with the relay URL', async () => {
+    const relayed = await station({ enabled: true, streamUrl: HTTP_STREAM, playback: 'relay' });
+    expect(await reconcileRadioStation(relayed)).toBe('started');
+    expect(radioFakes.ingressRequests).toEqual([]);
+    const pub = toPublicRadio(relayed);
+    expect(pub.playback).toBe('direct');
+    expect(pub.streamUrl).toBe(`https://api.syra.fm/api/radio-stations/${relayed.id}/stream`);
+    expect(JSON.stringify(pub)).not.toContain('stream.example.org');
+  });
+});
+
 describe('the station data', () => {
   const profile = { id: 'profile-1', language: 'en' };
   const deps = {
@@ -356,23 +368,44 @@ describe('the station data', () => {
     expect(radioFakes.ingressRequests).toEqual([]);
   });
 
-  it('updates a station whose data changed and rebuilds its room from the new data', async () => {
+  it('updates a station whose data changed and keeps its room, listen URL and id', async () => {
     const first = await applyAttach(await planAttach(spec(), {}, deps), { operator: 'o' });
     const next = spec({
       stationName: 'WNYC 93.9 FM',
+      streamUrl: 'https://stream2.example.org/live.mp3',
+      category: 'talk',
       licenceName: 'CC BY-NC-SA 4.0',
       licenceUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
     });
     const plan = await planAttach(next, {}, deps);
     expect(plan.action).toBe('update');
-    expect(plan.changes).toEqual(['stationName', 'licenceName', 'licenceUrl']);
+    expect(plan.changes).toEqual([
+      'stationName',
+      'streamUrl',
+      'category',
+      'licenceName',
+      'licenceUrl',
+    ]);
 
     const result = await applyAttach(plan, { operator: 'o' });
-    expect(result.reconcile).toBe('started');
-    expect(result.roomId).not.toBe(first.roomId);
+    expect(result.roomId).toBe(first.roomId);
     const room = result.roomId ? await findRoomById(result.roomId) : undefined;
-    expect(room?.title).toBe('WNYC 93.9 FM');
+    expect(room).toMatchObject({ title: 'WNYC 93.9 FM', category: 'talk', status: 'live' });
     expect(await findLiveRoomIdsForStation(first.stationId)).toEqual([result.roomId ?? '']);
+    expect(radioFakes.ingressRequests).toEqual([]);
+  });
+
+  it('moves an http-only station to its new stream on the same room', async () => {
+    const http = spec({ streamUrl: HTTP_STREAM });
+    const first = await applyAttach(await planAttach(http, {}, deps), { operator: 'o' });
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+    const moved = spec({ streamUrl: 'http://stream2.example.org/live.mp3' });
+    const result = await applyAttach(await planAttach(moved, {}, deps), { operator: 'o' });
+    expect(result.roomId).toBe(first.roomId);
+    expect(radioFakes.ingressRequests.map((r) => r.url)).toEqual([
+      HTTP_STREAM,
+      'http://stream2.example.org/live.mp3',
+    ]);
   });
 
   it('refuses to switch on without the terms confirmed, or against an admin disable', async () => {

@@ -1,9 +1,11 @@
-import { Router, type Response } from 'express';
+import { pipeline } from 'node:stream';
+import { Router, type Request, type Response } from 'express';
 import { isLiveEntityId } from '@oxy.so/db';
 import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
 import {
   deleteRadioStation,
   findRadioStationById,
+  radioPlaybackMode,
   findRadioStationsClaimedBy,
   insertRadioStation,
   listRadioStations,
@@ -32,6 +34,7 @@ import {
 import { describeErrorSafely } from '../utils/error';
 import { logger } from '../utils/logger';
 import { getParam } from '../utils/reqParams';
+import { fetchUpstreamFollowingRedirects } from '../utils/safeUpstreamFetch';
 
 /**
  * Radio stations: the admin attaches an official station's stream to a profile,
@@ -48,6 +51,89 @@ import { getParam } from '../utils/reqParams';
  * turning it on needs `termsCheckedAt` (an admin's record that the station's terms
  * allow it).
  */
+
+// ── The stream relay ──────────────────────────────────────────────────────
+
+/** Listeners one API instance relays at once; past it a new one is refused (503). */
+export const MAX_RELAY_STREAMS = 200;
+let activeRelays = 0;
+
+/** The tests' view of the counter. */
+export function relayStreamsInUse(): number {
+  return activeRelays;
+}
+
+function isAudioContentType(value: unknown): boolean {
+  const type = typeof value === 'string' ? (value.split(';')[0]?.trim().toLowerCase() ?? '') : '';
+  return type.startsWith('audio/') || type === 'application/ogg';
+}
+
+/** Public: the one endpoint that passes a station's bytes through. Mounted on the public router. */
+export const radioStreamRouter = Router();
+
+/**
+ * A `relay` station's stream, over HTTPS
+ * GET /api/radio-stations/:id/stream
+ *
+ * For a stream a browser cannot play itself (`http:` on an `https:` page, a broken
+ * TLS chain). Only a registered, enabled station of `relay` playback answers; there
+ * is no URL in the request, so it cannot be pointed anywhere. The upstream is fetched
+ * through the same SSRF guard as every other outbound stream (every hop's address
+ * checked, TLS verified for an `https:` upstream) and its bytes are written to the
+ * listener as they arrive: nothing is recorded, cached (`no-store`), re-encoded or
+ * edited, and the listener's address never reaches the station.
+ */
+radioStreamRouter.get('/:id/stream', async (req: Request, res: Response) => {
+  const id = getParam(req, 'id');
+  try {
+    const station = isLiveEntityId(id) ? await findRadioStationById(id) : undefined;
+    if (
+      !station ||
+      !station.enabled ||
+      station.adminDisabledAt ||
+      radioPlaybackMode(station) !== 'relay'
+    ) {
+      return res.status(404).json({ message: 'Radio station not found' });
+    }
+    if (activeRelays >= MAX_RELAY_STREAMS) {
+      return res.status(503).json({ message: 'Too many listeners right now' });
+    }
+
+    const controller = new AbortController();
+    const { response: upstream } = await fetchUpstreamFollowingRedirects(
+      station.streamUrl,
+      {},
+      controller.signal,
+      'stream',
+    );
+    if (upstream.statusCode !== 200 || !isAudioContentType(upstream.headers['content-type'])) {
+      upstream.destroy();
+      return res.status(502).json({ message: 'The station is not answering as audio' });
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', String(upstream.headers['content-type']));
+    res.setHeader('Cache-Control', 'no-store, no-transform');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    activeRelays += 1;
+    const release = () => {
+      activeRelays -= 1;
+      controller.abort();
+    };
+    let released = false;
+    pipeline(upstream, res, () => {
+      if (!released) {
+        released = true;
+        release();
+      }
+    });
+    req.on('close', () => upstream.destroy());
+  } catch (error) {
+    logger.warn('Radio relay failed', { stationId: id, error: describeErrorSafely(error) });
+    if (!res.headersSent) res.status(502).json({ message: 'The station could not be reached' });
+    else res.end();
+  }
+});
 
 /** Mounted behind `oxy.middleware.auth()`: the owner's routes and the admin's. */
 const authRouter = Router();

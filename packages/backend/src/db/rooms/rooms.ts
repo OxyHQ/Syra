@@ -475,6 +475,9 @@ export async function createRoom(
  * see this file's doc comment.
  */
 export type UpdateRoomInput = Partial<{
+  title: string;
+  category: RoomCategory | null;
+  language: string | null;
   status: RoomStatus;
   startedAt: Date | null;
   endedAt: Date | null;

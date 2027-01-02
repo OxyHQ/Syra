@@ -2031,7 +2031,7 @@ router.post('/:id/token', anonymousListenLimit, async (req: AuthRequest, res: Re
     const station = room.radioStationId
       ? (await findRadioStationsByIds([room.radioStationId])).get(room.radioStationId)
       : undefined;
-    if (station && radioPlaybackMode(station.streamUrl) === 'direct') {
+    if (station && radioPlaybackMode(station) !== 'ingress') {
       return res.status(400).json({
         message: 'This room plays straight from the radio station',
         code: 'radio_room',
