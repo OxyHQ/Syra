@@ -430,7 +430,10 @@ describe('where the stations come from', () => {
     expect(
       await loadSpecs(parseArgs(['--stdin']), { readStdin: async () => JSON.stringify(list) }),
     ).toHaveLength(2);
-    const only = await loadSpecs(parseArgs([`--json=${JSON.stringify(list)}`, '--only=b@']), noStdin);
+    const only = await loadSpecs(
+      parseArgs([`--json=${JSON.stringify(list)}`, '--only=b@']),
+      noStdin,
+    );
     expect(only.map((spec) => spec.stationName)).toEqual(['B']);
     expect(only[0]).toMatchObject({ licenceName: 'CC BY-NC-SA 4.0' });
   });
@@ -440,9 +443,9 @@ describe('where the stations come from', () => {
     await expect(loadSpecs(parseArgs([`--json=${bad}`]), noStdin)).rejects.toThrow(
       /entry 2 \(b@example.social\)/,
     );
-    await expect(loadSpecs(parseArgs(['--url=http://x.example/list.json']), noStdin)).rejects.toThrow(
-      /https/,
-    );
+    await expect(
+      loadSpecs(parseArgs(['--url=http://x.example/list.json']), noStdin),
+    ).rejects.toThrow(/https/);
     await expect(loadSpecs(parseArgs(['--json={"a":1}']), noStdin)).rejects.toThrow(/array/);
   });
 
