@@ -7,15 +7,23 @@ takedown form on oxy.so.
 
 ## How the audio travels
 
-There is no new audio path. A radio room starts the same **LiveKit URL ingress** a
-host's "add a stream" uses (`applyUrlIngressToRoom`, `routes/rooms.routes.ts`),
-after the same SSRF-guarded probe (`validatePlayableAudioUrl`, which for a station URL also admits an unprivileged port such as Icecast's 8000: `PortPolicy` `stream` in `utils/ssrfGuard.ts`; the address checks are unchanged): LiveKit
-(`livekit.oxy.so`) pulls the station's URL and re-publishes it into the room.
-**Listeners hear the audio from LiveKit, not from the station's server**, so the
-station sees one connection from LiveKit instead of one per listener, and a
-listener's address never reaches it. The room is a `broadcast` hosted as the
-profile the station is attached to, is never recorded, and is capped at 500
-listeners (`RADIO_ROOM_MAX_PARTICIPANTS`).
+**Straight from the station to the listener.** The room carries the station's own
+stream URL (`radio.streamUrl` on the public room) and the listener's app plays it:
+nothing goes through Syra or LiveKit, so it is not proxied, recorded, re-encoded,
+cached or stripped of anything, and a signed-out visitor can listen (there is no
+LiveKit token to get). The room is a `broadcast` hosted as the profile the station is
+attached to and never recorded.
+
+LiveKit's URL ingress was tried first and cannot carry most stations: GStreamer
+treats a Shoutcast/Icecast response that announces `icy-metaint` as
+`application/x-icy` and LiveKit ends the ingress at once ("unsupported mime type
+(application/x-icy) for the source media"). 24 of the first 29 stations did that, and
+the reconciler restarted them every minute. A station with no ICY metadata would
+have worked, but one mode for all is the coherent fix.
+
+An `http:` stream cannot play inside an `https:` page (mixed content) or in a native
+app without cleartext traffic, and HLS does not play in a web `<audio>`: the client
+offers those an "open the stream" link instead of an inline player.
 
 ## Data
 
@@ -27,7 +35,7 @@ listeners (`RADIO_ROOM_MAX_PARTICIPANTS`).
   (`radio_stations_enabled_needs_terms_check`).
 - `rooms.radio_station_id`, `rooms.category`, `rooms.language` — a room carries its
   station, what it is about and the language spoken. The public room shows
-  `radio: { id, stationName, officialSiteUrl, licence? }` and never the stream URL.
+  `radio: { id, stationName, officialSiteUrl, streamUrl, licence? }`.
 
 ## Who can do what (`/api/radio-stations`)
 
@@ -67,20 +75,21 @@ Then `POST /admin/stations/:id/enable` puts it on air.
 
 A rebroadcast needs no person. A station row (profile, stream, label, licence,
 category, language, `enabled`) is enough: the server creates the room hosted as the
-profile and keeps it playing, with nobody signed in as the profile and no admin
-click. `startRadioReconciler` (`server.ts`) checks every enabled station 15 s after
-boot and every minute: a station whose room is live and whose ingress LiveKit reports
-taking audio in is left alone; otherwise its stream is probed and the ingress
-started again on the same room. A restart needs the station's claim
-(`claimRadioStationRestart`, an atomic update), so several API instances restart it
-once, and each restart pushes the next one further away: 30 s, 1 min, 2 min ... 15
-min (`radioBackoffMs`, stored in `failure_count` / `retry_at`, so it survives deploys).
-A station seen playing starts over. LiveKit's `ingress_ended` webhook only makes the
-same check at once instead of at the next pass; without the webhook the reconciler
-still restarts within a minute. A LiveKit outage is not read as a dead stream.
+profile, with nobody signed in as the profile and no admin click.
+`startRadioReconciler` (`server.ts`) looks at every enabled station 15 s after boot
+and every minute. It opens the room if there is none and asks the stream (the same
+SSRF-guarded probe a host's "add a stream" uses, `validatePlayableAudioUrl`, which for
+a station also admits an unprivileged port such as Icecast's 8000: `PortPolicy`
+`stream` in `utils/ssrfGuard.ts`; the address checks are unchanged) whether it still
+answers as audio, at most every 5 minutes per station. A stream that does not answer
+is checked again after a backoff (30 s, 1 min, 2 min ... 15 min, in `failure_count` /
+`retry_at`, shared by every API instance through an atomic claim, surviving deploys);
+after three failed checks in a row its room leaves the list, and it comes back when
+the stream does. A room from before radio played directly still has a LiveKit ingress:
+the reconciler deletes it and keeps the room.
 
 An admin disable (`admin_disabled_at`, with `enabled` off) is the override: the room
-ends at once and nothing restarts it. A restart that fails leaves no dead room listed.
+ends at once and nothing reopens it.
 
 ## The operator command
 

@@ -331,7 +331,7 @@ type ApplyUrlIngressOutcome =
  * stream fields. That is the behaviour the routes rely on: a failed start never reaches here, so the persisted queue keeps its head for a
  * retry.
  */
-export async function applyUrlIngressToRoom(
+async function applyUrlIngressToRoom(
   room: RoomWithCredentials,
   id: string,
   meta: UrlIngressMeta,
@@ -1988,6 +1988,15 @@ router.post('/:id/token', async (req: AuthRequest, res: Response) => {
 
     if (room.status !== RoomStatus.LIVE) {
       return res.status(400).json({ message: 'Room is not live' });
+    }
+
+    // A radio room is the station's own stream, played straight from it: there is
+    // nothing on LiveKit to join.
+    if (room.radioStationId) {
+      return res.status(400).json({
+        message: 'This room plays straight from the radio station',
+        code: 'radio_room',
+      });
     }
 
     let token: string;

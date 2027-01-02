@@ -29,6 +29,12 @@ export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
+  /**
+   * The station's own stream, played by the listener's app straight from the
+   * station (nothing is relayed through Syra or LiveKit). It is the URL the
+   * station itself publishes.
+   */
+  streamUrl: string;
   /** The licence the station broadcasts under, when it asks to be credited. */
   licence?: { name: string; url: string };
 }
@@ -38,6 +44,7 @@ export function toPublicRadio(station: RadioStationRow): PublicRadio {
     id: station.id,
     stationName: station.stationName,
     officialSiteUrl: station.officialSiteUrl,
+    streamUrl: station.streamUrl,
     ...(station.licenceName && station.licenceUrl
       ? { licence: { name: station.licenceName, url: station.licenceUrl } }
       : {}),

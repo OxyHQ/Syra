@@ -221,7 +221,7 @@ describe('enabling a station', () => {
     expect(radioFakes.ingressRequests).toEqual([]);
   });
 
-  it('puts the station on air through the existing URL ingress, unrecorded', async () => {
+  it('puts the station on air as a room that plays straight from the station, unrecorded', async () => {
     const station = await attach();
     const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     expect(res.status).toBe(200);
@@ -236,12 +236,14 @@ describe('enabling a station', () => {
       language: 'es',
       recordingEnabled: false,
       radioStationId: station.id,
-      activeStreamUrl: STREAM,
+      activeIngressId: null,
+      activeStreamUrl: null,
     });
-    expect(radioFakes.ingressRequests).toEqual([{ roomId: room?.id ?? '', url: STREAM }]);
+    // Nothing is pulled through LiveKit: the listener plays the station itself.
+    expect(radioFakes.ingressRequests).toEqual([]);
   });
 
-  it('says so on the room, links the official site and never shows the stream URL', async () => {
+  it('says so on the room, links the official site and carries the stream the listener plays', async () => {
     const station = await attach();
     await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     const room = await liveRoomOf(station.id);
@@ -257,8 +259,10 @@ describe('enabling a station', () => {
       radio: { id: station.id, stationName: 'Radio Ejemplo', officialSiteUrl: SITE },
     });
     const wire = JSON.stringify(listed);
-    expect(wire).not.toContain(STREAM);
+    // The station's own public stream is what the listener plays; the room's stream credentials stay out.
+    expect(listed.rooms[0]?.radio).toMatchObject({ streamUrl: STREAM });
     expect(wire).not.toContain('activeStreamUrl');
+    expect(wire).not.toContain('rtmpStreamKey');
 
     const one = (await (await call(STRANGER, 'GET', `/rooms/${room?.id}`)).json()) as {
       room: { radio?: { stationName: string } };
@@ -316,6 +320,15 @@ describe('enabling a station', () => {
     expect(radioFakes.ingressRequests).toEqual([]);
   });
 
+  it('has nothing to join on LiveKit: the token route says the room plays from the station', async () => {
+    const station = await attach();
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+    const res = await call(STRANGER, 'POST', `/rooms/${room?.id}/token`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('radio_room');
+  });
+
   it('cannot be edited while it is on the air', async () => {
     const station = await attach();
     await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
@@ -343,7 +356,6 @@ describe('the ways down', () => {
     });
     expect(off.status).toBe(200);
     expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect(radioFakes.deletedIngresses.length).toBeGreaterThan(0);
 
     const on = await call(OWNER, 'PATCH', `/radio-stations/${station.id}/owner`, { enabled: true });
     expect(on.status).toBe(200);

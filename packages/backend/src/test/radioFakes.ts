@@ -1,7 +1,8 @@
 /**
- * The two boundaries a radio room crosses, faked for the tests that exercise it:
- * LiveKit (ingress create/delete/status) and the upstream probe of a station's
- * stream. Installed once per process and active only between `on()` and `off()`:
+ * The two boundaries a radio room touches, faked for the tests that exercise it:
+ * LiveKit (a radio room must never create an ingress; `ingressRequests` proves it,
+ * and `deletedIngresses` shows a legacy one going) and the upstream probe of a
+ * station's stream. Installed once per process and active only between `on()` and `off()`:
  * the suite shares one process and other files use the real ones.
  *
  * Import this module BEFORE the code under test.
@@ -16,19 +17,15 @@ const realEnsure = realLiveKit.ensureLiveKitRoomForRoom;
 const realCreateIngress = realLiveKit.createRoomUrlIngress;
 const realDeleteIngress = realLiveKit.deleteIngress;
 const realDeleteRoom = realLiveKit.deleteLiveKitRoomForRoom;
-const realIsRunning = realLiveKit.isIngressRunning;
 const realFetch = realUpstream.fetchUpstreamFollowingRedirects;
 
 export const radioFakes = {
   /** Ingress creations, in order. */
   ingressRequests: [] as Array<{ roomId: string; url: string }>,
   deletedIngresses: [] as string[],
-  /** Ingresses LiveKit reports as taking audio in; `drop()` removes one. */
   running: new Set<string>(),
   /** What the station's server answers the probe with. */
   upstream: { statusCode: 200, contentType: 'audio/mpeg' },
-  /** Make LiveKit's status API fail, as an outage does. */
-  livekitDown: false,
   counter: 0,
   on() {
     active = true;
@@ -41,11 +38,6 @@ export const radioFakes = {
     this.deletedIngresses.length = 0;
     this.running.clear();
     this.upstream = { statusCode: 200, contentType: 'audio/mpeg' };
-    this.livekitDown = false;
-  },
-  /** The station's stream ended on LiveKit's side. */
-  dropAll() {
-    this.running.clear();
   },
 };
 
@@ -67,11 +59,6 @@ mock.module('../utils/livekit', () => ({
     radioFakes.running.delete(ingressId);
   },
   deleteLiveKitRoomForRoom: async (roomId: string) => (active ? undefined : realDeleteRoom(roomId)),
-  isIngressRunning: async (ingressId: string) => {
-    if (!active) return realIsRunning(ingressId);
-    if (radioFakes.livekitDown) throw new Error('livekit unreachable');
-    return radioFakes.running.has(ingressId);
-  },
 }));
 
 mock.module('../utils/safeUpstreamFetch', () => ({
