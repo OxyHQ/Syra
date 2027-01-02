@@ -390,29 +390,72 @@ describe('the operator command', () => {
   });
 });
 
-describe('the approved list (data/radio-stations.json)', () => {
-  it('is valid, one station per profile, each with a site and a stream', async () => {
-    const specs = await loadSpecs({ ...parseArgs([]), file: undefined });
-    expect(specs).toHaveLength(29);
-    expect(new Set(specs.map((s) => s.profile)).size).toBe(29);
-    for (const s of specs) {
-      expect(s.termsChecked).toBe(true);
-      expect(s.category).toBeDefined();
-      expect(s.language).toMatch(/^[a-z]{2}$/);
-    }
+describe('where the stations come from', () => {
+  const list = [
+    {
+      profile: 'a@example.social',
+      stationName: 'A',
+      officialSiteUrl: 'https://a.example/',
+      streamUrl: 'https://a.example/live.mp3',
+      termsChecked: true,
+    },
+    {
+      profile: 'b@example.social',
+      stationName: 'B',
+      officialSiteUrl: 'https://b.example/',
+      streamUrl: 'https://b.example/live.mp3',
+      licenceName: 'CC BY-NC-SA 4.0',
+      licenceUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+      termsChecked: true,
+    },
+  ];
+  const noStdin = { readStdin: async () => '' };
+
+  it('never from the repository: with no source named there is nothing to run', async () => {
+    await expect(loadSpecs(parseArgs([]), noStdin)).rejects.toThrow(/exactly one source/);
+    await expect(loadSpecs(parseArgs(['--stdin', '--json=[]']), noStdin)).rejects.toThrow(
+      /exactly one source/,
+    );
   });
 
-  it('carries the licence for the three CC BY-NC-SA stations, and only them', async () => {
-    const specs = await loadSpecs({ ...parseArgs([]), file: undefined });
-    const licensed = specs.filter((s) => s.licenceName);
-    expect(licensed.map((s) => s.stationName).sort()).toEqual([
-      'Radio Anar',
-      'Radio Dreyeckland',
-      'Radio Tirso Libertaria',
-    ]);
-    for (const s of licensed) {
-      expect(s.licenceName).toMatch(/^CC BY-NC-SA/);
-      expect(s.licenceUrl).toMatch(/^https?:\/\//);
+  it('reads a list from a file, standard input or an argument, and filters with --only', async () => {
+    const { writeFile, rm } = await import('node:fs/promises');
+    const file = `/tmp/radio-stations-${process.pid}.json`;
+    await writeFile(file, JSON.stringify(list));
+    try {
+      expect(await loadSpecs(parseArgs([`--file=${file}`]), noStdin)).toHaveLength(2);
+    } finally {
+      await rm(file, { force: true });
     }
+    expect(
+      await loadSpecs(parseArgs(['--stdin']), { readStdin: async () => JSON.stringify(list) }),
+    ).toHaveLength(2);
+    const only = await loadSpecs(parseArgs([`--json=${JSON.stringify(list)}`, '--only=b@']), noStdin);
+    expect(only.map((spec) => spec.stationName)).toEqual(['B']);
+    expect(only[0]).toMatchObject({ licenceName: 'CC BY-NC-SA 4.0' });
+  });
+
+  it('refuses a list with one bad entry, whole, and a URL that is not https', async () => {
+    const bad = JSON.stringify([list[0], { ...list[1], streamUrl: 'ftp://x.example/a' }]);
+    await expect(loadSpecs(parseArgs([`--json=${bad}`]), noStdin)).rejects.toThrow(
+      /entry 2 \(b@example.social\)/,
+    );
+    await expect(loadSpecs(parseArgs(['--url=http://x.example/list.json']), noStdin)).rejects.toThrow(
+      /https/,
+    );
+    await expect(loadSpecs(parseArgs(['--json={"a":1}']), noStdin)).rejects.toThrow(/array/);
+  });
+
+  it('applies a whole list through the same run, one station at a time', async () => {
+    const deps = { resolveProfile: async (h: string) => ({ id: `id-${h}` }) };
+    const lines: string[] = [];
+    const result = await run(
+      { ...parseArgs([`--json=${JSON.stringify(list)}`]), apply: true, operator: 'o' },
+      (line) => lines.push(line),
+      deps,
+    );
+    expect(result).toEqual({ failed: 0, total: 2 });
+    expect(radioFakes.ingressRequests).toHaveLength(2);
+    expect(lines.filter((line) => line.includes('listen='))).toHaveLength(2);
   });
 });

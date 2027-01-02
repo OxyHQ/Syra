@@ -84,11 +84,17 @@ ends at once and nothing restarts it. A restart that fails leaves no dead room l
 
 ## The operator command
 
-`src/scripts/attachRadioStation.ts` writes the data and puts the stations on air; it
-is the way stations are switched on (nothing is seeded by a migration). It previews
-unless given `--apply` (`--dry-run` wins over `--apply`), is idempotent, and prints each
-station's room and its Mention listen URL (`https://mention.org/live-rooms/<room id>`).
-The approved list is `packages/backend/data/radio-stations.json`; each entry is
+`src/scripts/attachRadioStation.ts` writes the data and puts the stations on air; it is the way
+stations are switched on. **Stations live in the database** (one `radio_stations` row per profile),
+never in the repository: the command takes its input from outside it, and the server reads
+only the table, so adding a station later is one more row. It previews unless given `--apply`
+(`--dry-run` wins over `--apply`), is idempotent, and prints each station's room and its Mention
+listen URL (`https://mention.org/live-rooms/<room id>`).
+
+One source per run: `--profile=<handle|id> --name=... --site=... --stream=...` (one station, plus
+`--category`, `--language`, `--licence-name`, `--licence-url`, `--terms-checked`), or a JSON array
+of stations from `--file=<path>`, `--stdin`, `--json='[...]'` or `--url=<https URL>` (a presigned
+link). An entry is
 
 ```json
 { "profile": "gothamist.com@bsky.social", "stationName": "WNYC FM",
@@ -102,20 +108,17 @@ asks to be credited (the room then names the station and links the licence).
 what makes `terms_checked_at` and lets the station switch on.
 
 ```sh
-# locally, against a database
-bun run attach:radio-station -- --operator=<your Oxy account id>            # preview the list
-bun run attach:radio-station -- --operator=<id> --apply --only=gothamist.com # one station
+# preview, then apply (from a checkout pointed at the database, or inside the image)
+bun run attach:radio-station -- --file=stations.json --operator=<your Oxy account id>
+bun run attach:radio-station -- --file=stations.json --operator=<id> --apply [--only=gothamist.com]
 
-# in production, as a one-off task of the image that is live (the image carries the
-# list and the LiveKit and database settings); from a checkout with AWS access:
-COMMAND_JSON='["bun","packages/backend/dist/src/scripts/attachRadioStation.js","--operator=<id>","--apply"]' \
+# in production, as a one-off task of the image that is live (it carries the LiveKit and
+# database settings); the list is read from a presigned URL, so it never touches the repo:
+COMMAND_JSON='["bun","packages/backend/dist/src/scripts/attachRadioStation.js","--url=<presigned https URL>","--operator=<id>","--apply"]' \
   bash .github/scripts/run-one-shot-ecs-task.sh
 ```
 
-Other flags: `--file=<path>`, `--profile=... --name=... --site=... --stream=...` (one station
-by flags), `--clear-admin-disable` (switch on a station an admin disabled; refused
-without it). The station list is only applied when an operator runs this; it is the
-single place the approved stations live.
+`--clear-admin-disable` switches on a station an admin disabled (refused without it).
 
 ## Category and language on every room
 

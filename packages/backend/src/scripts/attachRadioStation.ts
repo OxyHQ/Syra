@@ -4,41 +4,45 @@
  * the LiveKit and database settings the room needs); nothing here signs in as a
  * profile and nothing is seeded by a migration.
  *
- * A station is plain data: a profile (a Mention handle such as
- * `gothamist.com@bsky.social`, or an Oxy account id), the station's name, its
- * official site, its stream URL, an optional category and language (taken from the
- * profile when left out), an optional licence (name and URL, shown on the room) and
- * `termsChecked`, the operator's confirmation that the station's terms allow it.
- * The station's room is then created and kept live by the server itself
- * (`services/radioStations/radioRooms.ts`), at once by this command and from then
- * on by the reconciler at boot and every minute.
+ * A station is plain data, and it lives in the database (one `radio_stations` row per
+ * profile), never in the repository: this command takes its input from outside it.
+ * A station is a profile (a Mention handle such as `gothamist.com@bsky.social`, or an
+ * Oxy account id), the station's name, its official site, its stream URL, an optional
+ * category and language (taken from the profile when left out), an optional licence
+ * (name and URL, shown on the room) and `termsChecked`, the operator's confirmation
+ * that the station's terms allow it. The station's room is then created and kept live
+ * by the server itself, which reads only the database
+ * (`services/radioStations/radioRooms.ts`): at once by this command and from then on
+ * by the reconciler at boot and every minute. Adding a station later is one more row.
  *
  * It is idempotent: a station already attached and on air is reported `unchanged`
  * and left alone, and one whose data changed is updated and restarted. It previews
  * unless given `--apply`; `--dry-run` says the same explicitly and wins over
  * `--apply`. A preview reads the profile and probes the stream, and writes nothing.
  *
- *   # the approved list (packages/backend/data/radio-stations.json)
- *   bun run attach:radio-station -- --operator=<your Oxy account id>                  # preview
- *   bun run attach:radio-station -- --operator=<your Oxy account id> --apply
- *   bun run attach:radio-station -- --operator=<id> --apply --only=gothamist.com      # one station of the list
+ * Exactly one source of stations:
+ *   --profile=<handle|id> --name=... --site=... --stream=... [--category= --language=
+ *     --licence-name= --licence-url=] [--terms-checked]      one station, by flags
+ *   --file=<path>      a JSON array of stations (outside the repository)
+ *   --stdin            the same array on standard input
+ *   --json='[...]'     the same array as an argument
+ *   --url=<https URL>  the same array fetched from a URL (a presigned link)
+ * Each entry is `{ profile, stationName, officialSiteUrl, streamUrl, category?,
+ * language?, licenceName?, licenceUrl?, termsChecked }`.
  *
- *   # one station, by flags
- *   bun run attach:radio-station -- --operator=<id> --apply \
- *     --profile=gothamist.com@bsky.social --name="WNYC FM" --site=https://www.wnyc.org/ \
- *     --stream=https://fm939.wnyc.org/wnycfm --category=news --language=en --terms-checked
+ *   bun run attach:radio-station -- --file=stations.json --operator=<your Oxy account id>          # preview
+ *   bun run attach:radio-station -- --file=stations.json --operator=<id> --apply
+ *   bun run attach:radio-station -- --file=stations.json --operator=<id> --apply --only=gothamist.com
  *
- * Other flags: `--file=<path>` (another list), `--clear-admin-disable` (switch on a
- * station an admin disabled; without it that station is refused).
+ * Other flags: `--only=<text>` (the entries whose profile contains it),
+ * `--clear-admin-disable` (switch on a station an admin disabled; refused without it).
  *
  * In production, in the compiled image: `bun packages/backend/dist/src/scripts/attachRadioStation.js ...`
  * as a one-off ECS task (`.github/scripts/run-one-shot-ecs-task.sh`;
  * docs/radio-rooms.md).
  */
 
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { closePostgres, connectPostgres } from '../db/postgres';
 import { oxy } from '../oxyClient';
 import {
@@ -52,7 +56,9 @@ import {
 import { profileLanguage, validatePlayableStream } from '../services/radioStations/radioInput';
 import { describeErrorSafely } from '../utils/error';
 
-const DEFAULT_LIST = 'radio-stations.json';
+/** A list fetched by URL is a few KB; anything bigger is not one. */
+const MAX_LIST_BYTES = 1_000_000;
+const LIST_FETCH_TIMEOUT_MS = 15_000;
 const MENTION_WEB_URL = (process.env.MENTION_WEB_URL || 'https://mention.org').replace(/\/$/, '');
 
 /** Where a room is listened to on Mention. */
@@ -65,6 +71,9 @@ export interface CommandOptions {
   dryRun: boolean;
   operator?: string;
   file?: string;
+  json?: string;
+  url?: string;
+  stdin: boolean;
   only?: string;
   clearAdminDisable: boolean;
   single?: Record<string, unknown>;
@@ -82,6 +91,9 @@ export function parseArgs(argv: readonly string[]): CommandOptions {
     dryRun: argv.includes('--dry-run'),
     operator: flag(argv, 'operator'),
     file: flag(argv, 'file'),
+    json: flag(argv, 'json'),
+    url: flag(argv, 'url'),
+    stdin: argv.includes('--stdin'),
     only: flag(argv, 'only'),
     clearAdminDisable: argv.includes('--clear-admin-disable'),
     single: profile
@@ -100,32 +112,51 @@ export function parseArgs(argv: readonly string[]): CommandOptions {
   };
 }
 
-/** Find `data/` by walking up from this module: the compiled layout is not the source one. */
-function resolveDataFile(name: string): string {
-  let dir = __dirname;
-  for (let depth = 0; depth < 6; depth += 1) {
-    const candidate = path.join(dir, 'data', name);
-    if (existsSync(candidate)) return candidate;
-    dir = path.dirname(dir);
+/** The list as text, from the one source the operator named. */
+async function readList(
+  options: CommandOptions,
+  io: { readStdin(): Promise<string> },
+): Promise<string> {
+  const sources = [options.stdin, options.json, options.url, options.file].filter(
+    (source) => source !== undefined && source !== false,
+  );
+  if (sources.length !== 1) {
+    throw new Error(
+      'name exactly one source of stations: --profile=... (with --name, --site, --stream), ' +
+        '--file=<path>, --stdin, --json=<array> or --url=<https URL>',
+    );
   }
-  throw new Error(`Could not locate data/${name} above ${__dirname}`);
+  if (options.json !== undefined) return options.json;
+  if (options.stdin) return io.readStdin();
+  if (options.file !== undefined) return readFile(options.file, 'utf8');
+  const url = new URL(options.url ?? '');
+  if (url.protocol !== 'https:') throw new Error('--url must be an https URL');
+  const response = await fetch(url, { signal: AbortSignal.timeout(LIST_FETCH_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`--url answered ${response.status}`);
+  const text = await response.text();
+  if (text.length > MAX_LIST_BYTES) throw new Error('--url answered a list that is too large');
+  return text;
 }
 
-export async function loadSpecs(options: CommandOptions): Promise<StationSpec[]> {
-  const raws: Array<{ raw: unknown; label: string }> = options.single
-    ? [{ raw: options.single, label: '--profile' }]
-    : (
-        JSON.parse(
-          await readFile(options.file ?? resolveDataFile(DEFAULT_LIST), 'utf8'),
-        ) as unknown[]
-      ).map((raw, index) => ({
-        raw,
-        label: `entry ${index + 1} (${(raw as { profile?: string })?.profile ?? '?'})`,
-      }));
+export async function loadSpecs(
+  options: CommandOptions,
+  io: { readStdin(): Promise<string> } = { readStdin: () => readFile('/dev/stdin', 'utf8') },
+): Promise<StationSpec[]> {
+  let entries: Array<{ raw: unknown; label: string }>;
+  if (options.single) {
+    entries = [{ raw: options.single, label: '--profile' }];
+  } else {
+    const list: unknown = JSON.parse(await readList(options, io));
+    if (!Array.isArray(list)) throw new Error('the list must be a JSON array of stations');
+    entries = list.map((raw, index) => ({
+      raw,
+      label: `entry ${index + 1} (${(raw as { profile?: string } | null)?.profile ?? '?'})`,
+    }));
+  }
 
   const specs: StationSpec[] = [];
   const problems: string[] = [];
-  for (const { raw, label } of raws) {
+  for (const { raw, label } of entries) {
     const parsed = parseStationSpec(raw, label);
     if (parsed.ok) specs.push(parsed.value);
     else problems.push(parsed.message);
@@ -152,12 +183,13 @@ export async function run(
   options: CommandOptions,
   out: (line: string) => void,
   deps: AttachDeps = { resolveProfile: oxyProfileResolver },
+  io?: { readStdin(): Promise<string> },
 ): Promise<{ failed: number; total: number }> {
   const apply = options.apply && !options.dryRun;
   if (apply && !options.operator) {
     throw new Error('--operator=<your Oxy account id> is required with --apply (the audit trail)');
   }
-  const specs = await loadSpecs(options);
+  const specs = await loadSpecs(options, io);
   out(
     `${apply ? 'APPLY' : 'PREVIEW (nothing is written; add --apply)'}: ${specs.length} station(s)`,
   );
