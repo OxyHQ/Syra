@@ -72,11 +72,11 @@ function isAudioContentType(value: unknown): boolean {
 export const radioStreamRouter = Router();
 
 /**
- * A `relay` station's stream, over HTTPS
+ * An `http:` station's stream, over HTTPS
  * GET /api/radio-stations/:id/stream
  *
- * For a stream a browser cannot play itself (`http:` on an `https:` page, a broken
- * TLS chain). Only a registered, enabled station of `relay` playback answers; there
+ * For a stream a browser cannot play itself (`http:` on an `https:` page). Only a
+ * registered, enabled station whose stream is `http:` answers; there
  * is no URL in the request, so it cannot be pointed anywhere. The upstream is fetched
  * through the same SSRF guard as every other outbound stream (every hop's address
  * checked, TLS verified for an `https:` upstream) and its bytes are written to the

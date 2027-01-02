@@ -238,15 +238,6 @@ export const ROOM_CATEGORIES = [
   'other',
 ] as const;
 
-/**
- * How a station's audio reaches a listener (`services/radioStations/radioRooms.ts`).
- * `direct`: the app plays the station's own `https:` stream. `ingress`: LiveKit pulls
- * it into the room. `relay`: a stream no browser can play itself (`http:` on an
- * `https:` page, a broken TLS chain) passes through Syra's HTTPS stream endpoint,
- * unchanged. Null: decided by the stream URL (https direct, http ingress).
- */
-export const RADIO_PLAYBACK_MODES = ['direct', 'ingress', 'relay'] as const;
-
 /** A primary language subtag (`es`, `en`, `fil`): what `rooms.language` may hold. */
 export const LANGUAGE_CODE_PATTERN = '^[a-z]{2,3}$';
 
@@ -564,8 +555,6 @@ export const radioStations = pgTable(
     licenceUrl: text(),
     category: text({ enum: ROOM_CATEGORIES }),
     language: text(),
-    /** A chosen {@link RADIO_PLAYBACK_MODES}; null leaves it to the stream URL. */
-    playback: text({ enum: RADIO_PLAYBACK_MODES }),
     enabled: boolean().notNull().default(false),
     /** When an admin confirmed the station's terms allow this. Required to enable. */
     termsCheckedAt: timestamptz(),
@@ -606,10 +595,6 @@ export const radioStations = pgTable(
     check(
       'radio_stations_urls_length_check',
       sql`char_length(${t.officialSiteUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))} and char_length(${t.streamUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))}`,
-    ),
-    check(
-      'radio_stations_playback_check',
-      sql`${t.playback} is null or ${t.playback} in (${sql.raw(inList(RADIO_PLAYBACK_MODES))})`,
     ),
     check(
       'radio_stations_licence_check',

@@ -335,21 +335,22 @@ describe('enabling a station', () => {
     expect(((await res.json()) as { code: string }).code).toBe('radio_room');
   });
 
-  it('pulls an http-only station into the room through LiveKit, and its stream URL stays private', async () => {
+  it('lists an http-only station with its relay URL, and there is nothing to join on LiveKit', async () => {
     const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    expect(res.status).toBe(200);
+    expect(
+      (await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`)).status,
+    ).toBe(200);
     const room = await liveRoomOf(station.id);
-    expect(radioFakes.ingressRequests).toEqual([
-      { roomId: room?.id ?? '', url: 'http://stream.example.org/live.mp3' },
-    ]);
+    expect(radioFakes.ingressRequests).toEqual([]);
     const listed = (await (await call(STRANGER, 'GET', '/rooms?status=live')).json()) as {
       rooms: Array<{ radio?: Record<string, unknown> }>;
     };
-    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'ingress' });
-    expect(JSON.stringify(listed)).not.toContain('stream.example.org');
-    // A listener joins it on LiveKit as for any room: the token route does not refuse.
-    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).not.toBe(400);
+    expect(listed.rooms[0]?.radio).toMatchObject({
+      playback: 'direct',
+      streamUrl: `https://api.syra.fm/api/radio-stations/${station.id}/stream`,
+    });
+    expect(JSON.stringify(listed)).not.toContain('stream.example.org/live.mp3');
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(400);
   });
 
   it('cannot be edited while it is on the air', async () => {
@@ -428,6 +429,22 @@ describe('listening without signing in', () => {
     process.env.LIVEKIT_URL = 'wss://livekit.example';
   });
 
+  /** A host's own broadcast: the kind of room anyone may listen to. */
+  async function publicBroadcast() {
+    return createRoom({
+      host: 'someone',
+      ownerType: OwnerType.PROFILE,
+      status: RoomStatus.LIVE,
+      participants: [],
+      speakers: ['someone'],
+      maxParticipants: 100,
+      tags: [],
+      speakerPermission: SpeakerPermission.INVITED,
+      title: 'Broadcast',
+      type: RoomType.BROADCAST,
+    });
+  }
+
   async function grantsOf(token: string) {
     const { TokenVerifier } = await import('livekit-server-sdk');
     const claims = await new TokenVerifier(liveKit.key, liveKit.secret).verify(token);
@@ -435,9 +452,7 @@ describe('listening without signing in', () => {
   }
 
   it('gives a public broadcast a subscribe-only token, and nothing else', async () => {
-    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
+    const room = await publicBroadcast();
 
     const res = await call(undefined, 'POST', `/rooms/${room?.id}/token`);
     expect(res.status).toBe(200);
@@ -483,9 +498,7 @@ describe('listening without signing in', () => {
   });
 
   it('limits how many anonymous tokens one address may ask for, and not a signed-in caller', async () => {
-    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
+    const room = await publicBroadcast();
     const statuses: number[] = [];
     for (let i = 0; i < ANONYMOUS_TOKEN_LIMIT_PER_MINUTE + 3; i += 1) {
       statuses.push((await call(undefined, 'POST', `/rooms/${room?.id}/token`)).status);
@@ -510,8 +523,10 @@ describe('the relayed stream', () => {
       profileOxyUserId: `relay-${playback}-${(relaySeed += 1)}`,
       stationName: 'Radio Relé',
       officialSiteUrl: SITE,
-      streamUrl: 'http://stream.example.org/live.mp3',
-      playback,
+      streamUrl:
+        playback === 'relay'
+          ? 'http://stream.example.org/live.mp3'
+          : 'https://stream.example.org/live.mp3',
       termsCheckedAt: new Date(),
       createdByOxyUserId: ADMIN,
     });
@@ -534,7 +549,7 @@ describe('the relayed stream', () => {
     expect(relayStreamsInUse()).toBe(0);
   });
 
-  it('answers only for a registered, enabled station that is set to relay', async () => {
+  it('answers only for a registered, enabled station whose stream is http', async () => {
     radioFakes.upstream = {
       statusCode: 200,
       contentType: 'audio/mpeg',

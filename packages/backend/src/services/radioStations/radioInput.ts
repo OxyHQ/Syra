@@ -5,9 +5,7 @@
 
 import { getPrimaryLanguage } from '@oxy.so/core';
 import { parseLanguageCode, parseRoomCategory } from '../../db/rooms/rooms';
-import type { RadioPlayback } from '../../db/rooms/radio';
 import type { RoomCategory } from '../../db/rooms/types';
-import { RADIO_PLAYBACK_MODES } from '../../db/schema/rooms';
 import { validatePlayableAudioUrl } from '../../routes/rooms.routes';
 
 export const STATION_NAME_MAX = 120;
@@ -75,13 +73,6 @@ export function parseOptionalLanguage(value: unknown): Parsed<string | undefined
   return language
     ? { ok: true, value: language }
     : { ok: false, message: 'language must be a language code such as "es"' };
-}
-
-export function parseOptionalPlayback(value: unknown): Parsed<RadioPlayback | undefined> {
-  if (value === undefined || value === null || value === '') return { ok: true, value: undefined };
-  return (RADIO_PLAYBACK_MODES as readonly string[]).includes(value as string)
-    ? { ok: true, value: value as RadioPlayback }
-    : { ok: false, message: 'playback must be direct, ingress or relay' };
 }
 
 /** A profile's primary language as a room language. */

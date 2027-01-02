@@ -17,7 +17,7 @@
 
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { getDb, type DbOrTransaction } from '../postgres';
-import { RADIO_PLAYBACK_MODES, radioStations, rooms } from '../schema/rooms';
+import { radioStations, rooms } from '../schema/rooms';
 import type { RoomCategory } from './types';
 
 export type RadioStationRow = typeof radioStations.$inferSelect;
@@ -25,24 +25,18 @@ export type RadioStationRow = typeof radioStations.$inferSelect;
 // ── Response shapes ───────────────────────────────────────────────────────
 
 /**
- * How a station's audio reaches a listener.
- *  - `direct`: the listener's app plays the station's own `https:` stream. Nothing
- *    passes through Syra or LiveKit, so it is not proxied, recorded, re-encoded or
- *    cached, and no sign-in is needed.
- *  - `relay`: a stream a browser cannot play itself (`http:` on an `https:` page, a
- *    broken TLS chain): Syra's HTTPS stream endpoint passes its bytes through,
- *    unchanged, for a registered, enabled station only. Clients treat it as `direct`.
- *  - `ingress`: an `http:`-only stream LiveKit pulls into the room (a signed-in or
- *    anonymous listener joins it). LiveKit cannot take ICY metadata (`icy-metaint`).
- * A station's own `playback` wins; otherwise the URL decides: https direct, http ingress.
+ * How a station's audio reaches a listener, decided by its stream URL alone:
+ *  - `direct`: an `https:` stream. The listener's app plays the station's own stream;
+ *    nothing passes through Syra or LiveKit, so it is not proxied, recorded,
+ *    re-encoded or cached, and no sign-in is needed.
+ *  - `relay`: an `http:` stream, which no browser plays on an `https:` page.
+ *    Syra's HTTPS stream endpoint passes its bytes through, unchanged, for a
+ *    registered, enabled station only. Clients see it as `direct`, with that URL.
  */
-export type RadioPlayback = (typeof RADIO_PLAYBACK_MODES)[number];
+export type RadioPlayback = 'direct' | 'relay';
 
-export function radioPlaybackMode(
-  station: Pick<RadioStationRow, 'streamUrl' | 'playback'>,
-): RadioPlayback {
-  if (station.playback) return station.playback;
-  return new URL(station.streamUrl).protocol === 'https:' ? 'direct' : 'ingress';
+export function radioPlaybackMode(station: Pick<RadioStationRow, 'streamUrl'>): RadioPlayback {
+  return new URL(station.streamUrl).protocol === 'https:' ? 'direct' : 'relay';
 }
 
 /** The HTTPS endpoint a `relay` station is played from. */
@@ -56,27 +50,23 @@ export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
-  /** `direct`: the app plays `streamUrl`. `ingress`: join the room on LiveKit. (A `relay` station reads as `direct`.) */
-  playback: 'direct' | 'ingress';
+  /** Always `direct` for the app: it plays `streamUrl` (a `relay` station reads as `direct` too). */
+  playback: 'direct';
   /**
-   * For `direct` playback: the URL the listener's app plays, the station's own
-   * stream or, for a `relay` station, Syra's HTTPS stream endpoint. An `ingress`
-   * station's URL stays private, as a room's stream URL always was.
+   * The URL the listener's app plays: the station's own `https:` stream or, for an
+   * `http:` one, Syra's HTTPS stream endpoint.
    */
-  streamUrl?: string;
+  streamUrl: string;
   /** The licence the station broadcasts under, when it asks to be credited. */
   licence?: { name: string; url: string };
 }
 
 function playbackFields(station: RadioStationRow): Pick<PublicRadio, 'playback' | 'streamUrl'> {
-  switch (radioPlaybackMode(station)) {
-    case 'direct':
-      return { playback: 'direct', streamUrl: station.streamUrl };
-    case 'relay':
-      return { playback: 'direct', streamUrl: radioRelayUrl(station.id) };
-    default:
-      return { playback: 'ingress' };
-  }
+  return {
+    playback: 'direct',
+    streamUrl:
+      radioPlaybackMode(station) === 'relay' ? radioRelayUrl(station.id) : station.streamUrl,
+  };
 }
 
 export function toPublicRadio(station: RadioStationRow): PublicRadio {
@@ -96,7 +86,6 @@ export interface AdminRadioStation extends PublicRadio {
   profileOxyUserId: string;
   claimedByOxyUserId: string | null;
   streamUrl: string;
-  playbackMode: RadioPlayback;
   licenceName: string | null;
   licenceUrl: string | null;
   category: RoomCategory | null;
@@ -117,7 +106,6 @@ export function toAdminRadioStation(station: RadioStationRow): AdminRadioStation
     profileOxyUserId: station.profileOxyUserId,
     claimedByOxyUserId: station.claimedByOxyUserId,
     streamUrl: station.streamUrl,
-    playbackMode: radioPlaybackMode(station),
     licenceName: station.licenceName,
     licenceUrl: station.licenceUrl,
     category: station.category,
@@ -190,7 +178,6 @@ export interface InsertRadioStationInput {
   readonly stationName: string;
   readonly officialSiteUrl: string;
   readonly streamUrl: string;
-  readonly playback?: RadioPlayback | null;
   readonly licenceName?: string | null;
   readonly licenceUrl?: string | null;
   readonly category?: RoomCategory | null;
@@ -216,7 +203,6 @@ export async function insertRadioStation(
       stationName: input.stationName,
       officialSiteUrl: input.officialSiteUrl,
       streamUrl: input.streamUrl,
-      playback: input.playback ?? null,
       licenceName: input.licenceName ?? null,
       licenceUrl: input.licenceUrl ?? null,
       category: input.category ?? null,
@@ -235,7 +221,6 @@ export type UpdateRadioStationInput = Partial<{
   stationName: string;
   officialSiteUrl: string;
   streamUrl: string;
-  playback: RadioPlayback | null;
   licenceName: string | null;
   licenceUrl: string | null;
   category: RoomCategory | null;

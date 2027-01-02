@@ -47,7 +47,7 @@ import {
   findLiveVisibility,
   setLiveVisibility,
 } from '../db/rooms/preferences';
-import { findRadioStationsByIds, radioPlaybackMode, toPublicRadio } from '../db/rooms/radio';
+import { findRadioStationsByIds, toPublicRadio } from '../db/rooms/radio';
 import { clientBucket } from './publicPodcastCards.routes';
 import { stripInternalStreamFields, roomWithInternalStreamFields } from '../db/rooms/serialize';
 import { inferRoomDefaults } from '../services/rooms/roomDefaults';
@@ -369,7 +369,7 @@ type ApplyUrlIngressOutcome =
  * stream fields. That is the behaviour the routes rely on: a failed start never reaches here, so the persisted queue keeps its head for a
  * retry.
  */
-export async function applyUrlIngressToRoom(
+async function applyUrlIngressToRoom(
   room: RoomWithCredentials,
   id: string,
   meta: UrlIngressMeta,
@@ -2026,12 +2026,9 @@ router.post('/:id/token', anonymousListenLimit, async (req: AuthRequest, res: Re
       return res.status(400).json({ message: 'Room is not live' });
     }
 
-    // A direct radio room is the station's own stream, played straight from it: there
+    // A radio room is the station's own stream, played straight from it: there
     // is nothing on LiveKit to join.
-    const station = room.radioStationId
-      ? (await findRadioStationsByIds([room.radioStationId])).get(room.radioStationId)
-      : undefined;
-    if (station && radioPlaybackMode(station) !== 'ingress') {
+    if (room.radioStationId) {
       return res.status(400).json({
         message: 'This room plays straight from the radio station',
         code: 'radio_room',
