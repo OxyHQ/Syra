@@ -1,28 +1,32 @@
 /**
- * The life of a radio room: one Live Room per station that is switched on,
- * playing the station's own stream, kept on air by the server itself.
+ * The life of a radio room: one Live Room per station that is switched on, kept on
+ * the air by the server itself.
  *
- * A rebroadcast needs no person: the station row (profile, stream, label, licence,
- * category, language, `enabled`) is enough, and {@link reconcileRadioStations}
- * makes the room exist and keep playing, at boot and every minute. Nobody signs in
- * as the profile and nobody clicks "start"; an admin's disable
- * (`admin_disabled_at`) is the override that stops it.
+ * A rebroadcast needs no person. The station row (profile, stream, label, licence,
+ * category, language, `enabled`) is enough: {@link reconcileRadioStations} makes the
+ * room exist, at boot and every minute, with nobody signed in as the profile and
+ * nobody clicking "start". An admin's disable (`admin_disabled_at`) is the override.
  *
- * It does not add an audio path. The stream goes through the same LiveKit URL
- * ingress a host's "add a stream" uses (`applyUrlIngressToRoom`, after the same
- * SSRF-guarded `validatePlayableAudioUrl` probe): LiveKit pulls the station's URL
- * and listeners hear it from LiveKit, never from the station. The room is hosted
- * as the profile the station is attached to, is a `broadcast` (nobody but the host
- * may speak), and is never recorded — a third party's programme is not ours to keep.
+ * How the audio reaches a listener depends on the stream (`radioPlaybackMode`):
  *
- * A stream that drops or a restart that fails is retried with a backoff
- * ({@link radioBackoffMs}) that lives in the station row, so it survives deploys
- * and is shared by every API instance: {@link claimRadioStationRestart} lets one
- * instance restart a station at a time.
+ *  - `direct` (an `https:` stream): the room only lists the station and carries its
+ *    URL; the listener's app plays it from the station. No proxy, recording,
+ *    re-encoding or caching, and no sign-in. The reconciler checks that the stream
+ *    still answers as audio and takes the room off the list after
+ *    {@link RADIO_OFFLINE_AFTER} failed checks in a row; it returns with the stream.
+ *  - `ingress` (an `http:`-only stream a browser could not play inline): LiveKit's
+ *    URL ingress pulls it into the room, as a host's "add a stream" does. LiveKit
+ *    cannot take a stream that announces ICY metadata (`icy-metaint`): it ends it
+ *    with "unsupported mime type (application/x-icy)". The ingress is restarted only
+ *    when LiveKit reports it is no longer taking audio in, with a backoff.
+ *
+ * Both backoffs live in the station row, so they survive deploys and are shared by
+ * every API instance ({@link claimRadioStationRestart}).
  */
 
 import type { RadioStationRow } from '../../db/rooms/radio';
 import {
+  radioPlaybackMode,
   claimRadioStationRestart,
   findLiveRoomIdsForStation,
   findRadioStationById,
@@ -30,7 +34,12 @@ import {
   markRadioStationHealthy,
   updateRadioStation,
 } from '../../db/rooms/radio';
-import { createRoom, findRoomById, type RoomWithCredentials } from '../../db/rooms/rooms';
+import {
+  createRoom,
+  findRoomById,
+  stopRoomStreamFields,
+  type RoomWithCredentials,
+} from '../../db/rooms/rooms';
 import {
   BroadcastKind,
   OwnerType,
@@ -44,25 +53,27 @@ import {
   validatePlayableAudioUrl,
 } from '../../routes/rooms.routes';
 import { describeErrorSafely } from '../../utils/error';
-import { isIngressRunning } from '../../utils/livekit';
+import { deleteIngress, isIngressRunning } from '../../utils/livekit';
 import { logger } from '../../utils/logger';
 import { emitLiveRoomsUpdated } from '../../utils/socket';
 
-/** A radio room is a listening room, not a stage; the cap keeps LiveKit cost bounded. */
-export const RADIO_ROOM_MAX_PARTICIPANTS = 500;
-
-/** How often every station is checked, and how long after boot the first check runs. */
+/** How often the stations are looked at, and how long after boot the first look is. */
 export const RADIO_RECONCILE_INTERVAL_MS = 60_000;
 export const RADIO_RECONCILE_INITIAL_DELAY_MS = 15_000;
+
+/** A station that answers is not asked again for this long. */
+export const RADIO_PROBE_INTERVAL_MS = 5 * 60_000;
+
+/** Failed checks in a row that take a station's room off the list. */
+export const RADIO_OFFLINE_AFTER = 3;
 
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_MAX_MS = 15 * 60_000;
 
 /**
- * How long after the n-th restart in a row the next one may begin: 30 s, 1 min,
- * 2 min ... up to 15 min. A station seen playing starts over. It is what stops a
- * station that accepts a connection and drops it from being restarted in a loop,
- * and a dead one from being probed every minute forever.
+ * How long after the n-th failed check in a row the next one may begin: 30 s, 1
+ * min, 2 min ... up to 15 min. A station that answers starts over. It keeps a
+ * dead station from being asked every minute forever.
  */
 export function radioBackoffMs(failureCount: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** Math.max(failureCount - 1, 0), BACKOFF_MAX_MS);
@@ -80,7 +91,7 @@ export function radioEnableBlocker(
   return null;
 }
 
-/** End every live room of a station: audio cut, listeners told, listings signalled. */
+/** End every live room of a station: listeners told, listings signalled. */
 export async function stopRadioRooms(stationId: string): Promise<void> {
   for (const roomId of await findLiveRoomIdsForStation(stationId)) {
     const room = await findRoomById(roomId);
@@ -90,8 +101,26 @@ export async function stopRadioRooms(stationId: string): Promise<void> {
 }
 
 /**
- * Put the station on air: probe its stream, take its live room (or open one) and
- * start the ingress on it. A failure leaves no live room behind.
+ * A room hosted before radio played directly carried a LiveKit ingress: delete it
+ * and clear the stream fields, so the room is only the station's listing.
+ */
+async function dropLegacyIngress(room: RoomWithCredentials): Promise<void> {
+  if (!room.activeIngressId) return;
+  try {
+    await deleteIngress(room.activeIngressId);
+  } catch (error) {
+    logger.warn('Could not delete a legacy radio ingress', {
+      roomId: room.id,
+      error: describeErrorSafely(error),
+    });
+  }
+  await stopRoomStreamFields(room.id);
+}
+
+/**
+ * Make sure the station has its live room, after checking that its stream answers
+ * as audio (the same SSRF-guarded probe a host's "add a stream" uses). Only the
+ * station's row and a listing are written; nothing is played from here.
  */
 export async function startRadioRoom(station: RadioStationRow): Promise<StartRadioOutcome> {
   const validation = await validatePlayableAudioUrl(station.streamUrl, 'stream');
@@ -122,7 +151,7 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
       status: RoomStatus.LIVE,
       participants: [],
       speakers: [station.profileOxyUserId],
-      maxParticipants: RADIO_ROOM_MAX_PARTICIPANTS,
+      maxParticipants: radioPlaybackMode(station.streamUrl) === 'direct' ? 10000 : 500,
       tags: [],
       speakerPermission: SpeakerPermission.INVITED,
       recordingEnabled: false,
@@ -132,20 +161,24 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
     });
   }
 
-  const outcome = await applyUrlIngressToRoom(
-    room,
-    room.id,
-    { url: station.streamUrl, title: station.stationName },
-    [],
-  );
-  if (!outcome.ok) {
-    logger.warn('Radio stream could not be started', {
-      stationId: station.id,
-      error: describeErrorSafely(outcome.error),
-    });
-    await closeLiveSession(room, { status: RoomStatus.ENDED, endedAt: new Date() }, 'room_ended');
-    await updateRadioStation(station.id, { lastErrorAt: new Date() });
-    return { ok: false, status: 502, message: 'The station stream could not be started' };
+  if (radioPlaybackMode(station.streamUrl) === 'direct') {
+    await dropLegacyIngress(room);
+  } else {
+    const outcome = await applyUrlIngressToRoom(
+      room,
+      room.id,
+      { url: station.streamUrl, title: station.stationName },
+      [],
+    );
+    if (!outcome.ok) {
+      logger.warn('Radio stream could not be started', {
+        stationId: station.id,
+        error: describeErrorSafely(outcome.error),
+      });
+      await closeLiveSession(room, { status: RoomStatus.ENDED, endedAt: new Date() }, 'room_ended');
+      await updateRadioStation(station.id, { lastErrorAt: new Date() });
+      return { ok: false, status: 502, message: 'The station stream could not be started' };
+    }
   }
 
   if (opened) emitLiveRoomsUpdated('created');
@@ -154,21 +187,29 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
 
 export type ReconcileResult =
   | 'off' // not meant to be on air; any live room was ended
-  | 'healthy' // the room is live and LiveKit is taking the stream in
-  | 'started' // the room was (re)started now
-  | 'failed' // a restart was attempted and did not work; the backoff runs
-  | 'waiting'; // another instance holds the restart, or the backoff has not run out
+  | 'healthy' // the room is live and the stream answers
+  | 'started' // the room was opened now
+  | 'failed' // the stream did not answer; the backoff runs
+  | 'waiting'; // the backoff has not run out, or another instance holds the check
+
+/** When each station was last seen answering, per process: a healthy one is not asked every minute. */
+const lastSeenAnswering = new Map<string, number>();
+
+/** For tests: forget what this process has seen. */
+export function resetRadioReconcilerMemory(): void {
+  lastSeenAnswering.clear();
+}
 
 /**
  * Bring one station to the state its row asks for, and say what it did. Safe to
- * call at any time and from any instance: a station that is playing is only
- * looked at, and a restart needs the station's claim.
+ * call at any time and from any instance.
  */
 export async function reconcileRadioStation(
   station: RadioStationRow,
   now: Date = new Date(),
 ): Promise<ReconcileResult> {
   if (!station.enabled || station.adminDisabledAt) {
+    lastSeenAnswering.delete(station.id);
     if ((await findLiveRoomIdsForStation(station.id)).length > 0) {
       await stopRadioRooms(station.id);
     }
@@ -177,6 +218,49 @@ export async function reconcileRadioStation(
 
   const [liveRoomId] = await findLiveRoomIdsForStation(station.id);
   const room = liveRoomId ? await findRoomById(liveRoomId) : undefined;
+
+  if (radioPlaybackMode(station.streamUrl) === 'ingress') {
+    return reconcileIngressStation(station, room, now);
+  }
+  if (room?.activeIngressId) await dropLegacyIngress(room);
+
+  const seen = lastSeenAnswering.get(station.id);
+  if (room && seen !== undefined && now.getTime() - seen < RADIO_PROBE_INTERVAL_MS) {
+    return 'healthy';
+  }
+  if (station.retryAt && station.retryAt.getTime() > now.getTime()) return 'waiting';
+
+  const outcome = await startRadioRoom(station);
+  if (outcome.ok) {
+    lastSeenAnswering.set(station.id, now.getTime());
+    await markRadioStationHealthy(station.id);
+    return room ? 'healthy' : 'started';
+  }
+
+  lastSeenAnswering.delete(station.id);
+  const claimed = await claimRadioStationRestart(station.id, radioBackoffMs, now);
+  if (!claimed) return 'waiting';
+  logger.warn('Radio stream did not answer', {
+    stationId: station.id,
+    failureCount: claimed.failureCount,
+    nextCheckInMs: radioBackoffMs(claimed.failureCount),
+    reason: outcome.message,
+  });
+  if (claimed.failureCount >= RADIO_OFFLINE_AFTER) await stopRadioRooms(station.id);
+  return 'failed';
+}
+
+/**
+ * An `ingress` station: leave it alone while LiveKit reports the ingress taking
+ * audio in; otherwise (no room, no ingress, or one that ended) restart it on its
+ * claim, with a backoff that grows while it keeps failing. A LiveKit outage is not
+ * read as a dead stream.
+ */
+async function reconcileIngressStation(
+  station: RadioStationRow,
+  room: RoomWithCredentials | undefined,
+  now: Date,
+): Promise<ReconcileResult> {
   if (room?.activeIngressId) {
     try {
       if (await isIngressRunning(room.activeIngressId)) {
@@ -184,8 +268,6 @@ export async function reconcileRadioStation(
         return 'healthy';
       }
     } catch (error) {
-      // LiveKit could not be asked: that is not a dead stream, and restarting every
-      // station because of it would only add load to a server that is struggling.
       logger.warn('Could not ask LiveKit about a radio ingress', {
         stationId: station.id,
         error: describeErrorSafely(error),
@@ -196,7 +278,6 @@ export async function reconcileRadioStation(
 
   const claimed = await claimRadioStationRestart(station.id, radioBackoffMs, now);
   if (!claimed) return 'waiting';
-
   const outcome = await startRadioRoom(claimed);
   if (!outcome.ok) {
     logger.warn('Radio station restart failed', {
@@ -274,10 +355,8 @@ export function stopRadioReconciler(): void {
 }
 
 /**
- * LiveKit ended the room's ingress (the station dropped, or its server closed).
- * Returns whether the room belonged to a station, so the caller knows the podcast
- * queue logic must not run on it. The restart is the reconciler's, at once instead
- * of at its next pass, with the same backoff.
+ * LiveKit ended a radio room's ingress (an `ingress` station's stream dropped). Returns whether the room belonged to a station, so the caller
+ * knows the podcast queue logic must not run on it.
  */
 export async function handleRadioIngressEnded(room: RoomWithCredentials): Promise<boolean> {
   if (!room.radioStationId) return false;

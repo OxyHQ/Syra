@@ -1,4 +1,5 @@
-import { Router, type Response } from 'express';
+import { Router, type RequestHandler, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import { isLiveEntityId, uuidv7 } from '@oxy.so/db';
 import {
@@ -21,6 +22,7 @@ import {
   stopRoomStreamFields,
   updateRoom,
   type RoomOwnershipFields,
+  type RoomRow,
   type RoomWithCredentials,
   type UpdateRoomInput,
 } from '../db/rooms/rooms';
@@ -45,7 +47,8 @@ import {
   findLiveVisibility,
   setLiveVisibility,
 } from '../db/rooms/preferences';
-import { findRadioStationsByIds, toPublicRadio } from '../db/rooms/radio';
+import { findRadioStationsByIds, radioPlaybackMode, toPublicRadio } from '../db/rooms/radio';
+import { clientBucket } from './publicPodcastCards.routes';
 import { stripInternalStreamFields, roomWithInternalStreamFields } from '../db/rooms/serialize';
 import { inferRoomDefaults } from '../services/rooms/roomDefaults';
 import {
@@ -66,6 +69,7 @@ import { logger } from '../utils/logger';
 import { getFollowingIdSet } from '../utils/privacyHelpers';
 import {
   generateRoomToken,
+  generateAnonymousListenerToken,
   generateBroadcastToken,
   createLiveKitRoomForRoom,
   ensureLiveKitRoomForRoom,
@@ -120,6 +124,40 @@ interface IngressReplacementResult {
   previousIngressId?: string;
   previousDeletedBeforeCreate: boolean;
 }
+
+/**
+ * A room anyone may listen to without signing in: a live broadcast that is not
+ * restricted by a house or by moderation. Everything else needs an account.
+ */
+export function isPublicBroadcastRoom(
+  room: Pick<RoomRow, 'type' | 'archived' | 'houseId' | 'ownerType' | 'status'>,
+): boolean {
+  return (
+    room.type === RoomType.BROADCAST &&
+    room.status === RoomStatus.LIVE &&
+    !room.archived &&
+    room.houseId === null &&
+    room.ownerType !== OwnerType.HOUSE
+  );
+}
+
+/** Anonymous listen-only tokens a caller's address may ask for each minute. */
+export const ANONYMOUS_TOKEN_LIMIT_PER_MINUTE = 30;
+
+const anonymousTokenLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: ANONYMOUS_TOKEN_LIMIT_PER_MINUTE,
+  keyGenerator: clientBucket,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ message: 'Too many requests. Try again in a minute.' });
+  },
+});
+
+/** The limit applies to someone who is not signed in; a signed-in caller has the global one. */
+const anonymousListenLimit: RequestHandler = (req, res, next) =>
+  (req as AuthRequest).user ? next() : anonymousTokenLimiter(req, res, next);
 
 /** Look a room up only when the id could name one — see `isLiveEntityId`. */
 async function loadRoom(id: string): Promise<RoomWithCredentials | undefined> {
@@ -1970,16 +2008,14 @@ router.delete('/:id/speakers/:userId', async (req: AuthRequest, res: Response) =
  * Get a LiveKit token for joining a room's audio room
  * POST /api/rooms/:id/token
  *
- * For broadcast rooms, everyone except the host gets a listen-only token.
+ * For broadcast rooms, everyone except the host gets a listen-only token; a PUBLIC
+ * broadcast also gives one, subscribe-only, to someone who is not signed in (rate
+ * limited by address).
  */
-router.post('/:id/token', async (req: AuthRequest, res: Response) => {
+router.post('/:id/token', anonymousListenLimit, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     const id = getParam(req, 'id');
-
-    if (!userId) {
-      return res.status(401).json({ message: 'Unauthorized' });
-    }
 
     const room = isLiveEntityId(id) ? await findPublicRoomById(id) : undefined;
     if (!room) {
@@ -1988,6 +2024,32 @@ router.post('/:id/token', async (req: AuthRequest, res: Response) => {
 
     if (room.status !== RoomStatus.LIVE) {
       return res.status(400).json({ message: 'Room is not live' });
+    }
+
+    // A direct radio room is the station's own stream, played straight from it: there
+    // is nothing on LiveKit to join.
+    const station = room.radioStationId
+      ? (await findRadioStationsByIds([room.radioStationId])).get(room.radioStationId)
+      : undefined;
+    if (station && radioPlaybackMode(station.streamUrl) === 'direct') {
+      return res.status(400).json({
+        message: 'This room plays straight from the radio station',
+        code: 'radio_room',
+      });
+    }
+
+    // Someone who is not signed in may LISTEN to a public broadcast and do nothing
+    // else: a subscribe-only token (no publishing, no data, no admin). Any other
+    // room, and any house's, is for signed-in people.
+    if (!userId) {
+      if (!isPublicBroadcastRoom(room)) {
+        return res.status(401).json({ message: 'Unauthorized' });
+      }
+      return res.json({
+        token: await generateAnonymousListenerToken(room.id),
+        url: process.env.LIVEKIT_URL || '',
+        anonymous: true,
+      });
     }
 
     let token: string;

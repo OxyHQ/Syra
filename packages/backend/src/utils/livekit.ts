@@ -10,6 +10,7 @@ import {
   EncodedFileType,
 } from 'livekit-server-sdk';
 import type { RecordingStorage } from '../services/oxyFiles/audioStorage';
+import { uuidv7 } from '@oxy.so/db';
 import { logger } from './logger';
 import { isLiveKitAlreadyExistsError } from './livekitErrors';
 import { describeErrorSafely } from './error';
@@ -109,6 +110,35 @@ export async function generateBroadcastToken(
     canPublishSources: isHost ? [TrackSource.MICROPHONE] : [],
   });
 
+  return await at.toJwt();
+}
+
+/** How long an anonymous listener's token lasts; a longer listen asks for another. */
+export const ANONYMOUS_LISTENER_TOKEN_TTL = '2h';
+
+/**
+ * A listen-only token for someone who is not signed in, for a PUBLIC broadcast
+ * room (the route decides which). It can subscribe and nothing else: no publishing
+ * of any source, no data (no chat), no metadata changes, no room admin. The identity
+ * is random and belongs to nobody, and it is read from the environment when called.
+ */
+export async function generateAnonymousListenerToken(roomId: string): Promise<string> {
+  const at = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET, {
+    identity: `anon_${uuidv7()}`,
+    ttl: ANONYMOUS_LISTENER_TOKEN_TTL,
+    metadata: JSON.stringify({ roomId, role: 'listener', broadcast: true, anonymous: true }),
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: `room_${roomId}`,
+    canPublish: false,
+    canSubscribe: true,
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+    roomAdmin: false,
+    roomCreate: false,
+    canPublishSources: [],
+  });
   return await at.toJwt();
 }
 

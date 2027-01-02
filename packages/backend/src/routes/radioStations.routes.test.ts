@@ -27,13 +27,13 @@ import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
 import { radioFakes } from '../test/radioFakes';
 import { clearDb, connectDb, disconnectDb } from '../test/postgres';
 import { stubComplianceReviewers } from '../test/complianceReview';
-import { findRoomById } from '../db/rooms/rooms';
+import { createRoom, findRoomById, setRoomArchived } from '../db/rooms/rooms';
 import { findLiveRoomIdsForStation, findRadioStationById } from '../db/rooms/radio';
-import { RoomStatus } from '../db/rooms/types';
+import { OwnerType, RoomStatus, RoomType, SpeakerPermission } from '../db/rooms/types';
 import { oxy } from '../oxyClient';
 import { closeIO, initializeIO } from '../utils/socket';
 import radioStationsRoutes from './radioStations.routes';
-import roomsRoutes from './rooms.routes';
+import roomsRoutes, { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } from './rooms.routes';
 
 const fakeIO = {
   emit: () => true,
@@ -221,7 +221,7 @@ describe('enabling a station', () => {
     expect(radioFakes.ingressRequests).toEqual([]);
   });
 
-  it('puts the station on air through the existing URL ingress, unrecorded', async () => {
+  it('puts the station on air as a room that plays straight from the station, unrecorded', async () => {
     const station = await attach();
     const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     expect(res.status).toBe(200);
@@ -236,12 +236,14 @@ describe('enabling a station', () => {
       language: 'es',
       recordingEnabled: false,
       radioStationId: station.id,
-      activeStreamUrl: STREAM,
+      activeIngressId: null,
+      activeStreamUrl: null,
     });
-    expect(radioFakes.ingressRequests).toEqual([{ roomId: room?.id ?? '', url: STREAM }]);
+    // Nothing is pulled through LiveKit: the listener plays the station itself.
+    expect(radioFakes.ingressRequests).toEqual([]);
   });
 
-  it('says so on the room, links the official site and never shows the stream URL', async () => {
+  it('says so on the room, links the official site and carries the stream the listener plays', async () => {
     const station = await attach();
     await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     const room = await liveRoomOf(station.id);
@@ -257,8 +259,10 @@ describe('enabling a station', () => {
       radio: { id: station.id, stationName: 'Radio Ejemplo', officialSiteUrl: SITE },
     });
     const wire = JSON.stringify(listed);
-    expect(wire).not.toContain(STREAM);
+    // The station's own public stream is what the listener plays; the room's stream credentials stay out.
+    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'direct', streamUrl: STREAM });
     expect(wire).not.toContain('activeStreamUrl');
+    expect(wire).not.toContain('rtmpStreamKey');
 
     const one = (await (await call(STRANGER, 'GET', `/rooms/${room?.id}`)).json()) as {
       room: { radio?: { stationName: string } };
@@ -316,6 +320,32 @@ describe('enabling a station', () => {
     expect(radioFakes.ingressRequests).toEqual([]);
   });
 
+  it('has nothing to join on LiveKit: the token route says the room plays from the station', async () => {
+    const station = await attach();
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+    const res = await call(STRANGER, 'POST', `/rooms/${room?.id}/token`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('radio_room');
+  });
+
+  it('pulls an http-only station into the room through LiveKit, and its stream URL stays private', async () => {
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    expect(res.status).toBe(200);
+    const room = await liveRoomOf(station.id);
+    expect(radioFakes.ingressRequests).toEqual([
+      { roomId: room?.id ?? '', url: 'http://stream.example.org/live.mp3' },
+    ]);
+    const listed = (await (await call(STRANGER, 'GET', '/rooms?status=live')).json()) as {
+      rooms: Array<{ radio?: Record<string, unknown> }>;
+    };
+    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'ingress' });
+    expect(JSON.stringify(listed)).not.toContain('stream.example.org');
+    // A listener joins it on LiveKit as for any room: the token route does not refuse.
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).not.toBe(400);
+  });
+
   it('cannot be edited while it is on the air', async () => {
     const station = await attach();
     await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
@@ -343,7 +373,6 @@ describe('the ways down', () => {
     });
     expect(off.status).toBe(200);
     expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect(radioFakes.deletedIngresses.length).toBeGreaterThan(0);
 
     const on = await call(OWNER, 'PATCH', `/radio-stations/${station.id}/owner`, { enabled: true });
     expect(on.status).toBe(200);
@@ -382,5 +411,84 @@ describe('the ways down', () => {
     expect(res.status).toBe(200);
     expect(await findRadioStationById(station.id)).toBeUndefined();
     expect(await liveRoomOf(station.id)).toBeUndefined();
+  });
+});
+
+describe('listening without signing in', () => {
+  const liveKit = { key: 'test-key', secret: 'test-secret-test-secret-test-secret-1234' };
+  beforeEach(() => {
+    process.env.LIVEKIT_API_KEY = liveKit.key;
+    process.env.LIVEKIT_API_SECRET = liveKit.secret;
+    process.env.LIVEKIT_URL = 'wss://livekit.example';
+  });
+
+  async function grantsOf(token: string) {
+    const { TokenVerifier } = await import('livekit-server-sdk');
+    const claims = await new TokenVerifier(liveKit.key, liveKit.secret).verify(token);
+    return { video: claims.video, identity: claims.sub };
+  }
+
+  it('gives a public broadcast a subscribe-only token, and nothing else', async () => {
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+
+    const res = await call(undefined, 'POST', `/rooms/${room?.id}/token`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { token: string; url: string; anonymous: boolean };
+    expect(body).toMatchObject({ anonymous: true, url: 'wss://livekit.example' });
+    const { video, identity } = await grantsOf(body.token);
+    expect(identity).toMatch(/^anon_/);
+    expect(video).toMatchObject({
+      roomJoin: true,
+      room: `room_${room?.id}`,
+      canSubscribe: true,
+      canPublish: false,
+      canPublishData: false,
+      canUpdateOwnMetadata: false,
+      roomAdmin: false,
+    });
+    expect(video?.canPublishSources ?? []).toEqual([]);
+    // Each listener is its own nobody.
+    const again = (await (await call(undefined, 'POST', `/rooms/${room?.id}/token`)).json()) as {
+      token: string;
+    };
+    expect((await grantsOf(again.token)).identity).not.toBe(identity);
+  });
+
+  it('keeps every other room for signed-in people', async () => {
+    const base = {
+      host: 'someone',
+      ownerType: OwnerType.PROFILE,
+      status: RoomStatus.LIVE,
+      participants: [],
+      speakers: ['someone'],
+      maxParticipants: 100,
+      tags: [],
+      speakerPermission: SpeakerPermission.INVITED,
+    };
+    const talk = await createRoom({ ...base, title: 'Talk', type: RoomType.TALK });
+    const archived = await createRoom({ ...base, title: 'B', type: RoomType.BROADCAST });
+    await setRoomArchived(archived.id, true);
+
+    expect((await call(undefined, 'POST', `/rooms/${talk.id}/token`)).status).toBe(401);
+    expect((await call(undefined, 'POST', `/rooms/${archived.id}/token`)).status).toBe(401);
+    expect((await call(undefined, 'POST', '/rooms/not-a-room/token')).status).toBe(404);
+  });
+
+  it('limits how many anonymous tokens one address may ask for, and not a signed-in caller', async () => {
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+    const statuses: number[] = [];
+    for (let i = 0; i < ANONYMOUS_TOKEN_LIMIT_PER_MINUTE + 3; i += 1) {
+      statuses.push((await call(undefined, 'POST', `/rooms/${room?.id}/token`)).status);
+    }
+    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(
+      ANONYMOUS_TOKEN_LIMIT_PER_MINUTE,
+    );
+    expect(statuses.slice(-3)).toEqual([429, 429, 429]);
+    // A signed-in listener is not held by it.
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(200);
   });
 });

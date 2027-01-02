@@ -19,6 +19,7 @@ import { PanelHeader } from './PanelHeader';
 import { RadioNotice } from './RadioNotice';
 import { AnimatedSpeakerRing } from './AnimatedSpeakerRing';
 import { AnimatedPulse } from './AnimatedPulse';
+import { LevelBars } from './LevelBars';
 import { useRoomConnection } from '../hooks/useRoomConnection';
 import { useRoomAudio } from '../hooks/useRoomAudio';
 import { useActiveSpeakers } from '../hooks/useActiveSpeakers';
@@ -310,6 +311,7 @@ export function LiveRoomSheet({
     approveSpeaker,
     denySpeaker,
     isRoomEnded,
+    anonymous,
   } = useRoomConnection({ roomId, enabled: !!roomId });
 
   const isRoomLive = room?.status === 'live';
@@ -321,6 +323,9 @@ export function LiveRoomSheet({
   });
 
   const activeSpeakerIds = useActiveSpeakers(livekitRoom);
+  // Audio is arriving when LiveKit is connected and someone (a speaker, or a radio
+  // station's stream) is above the speaking threshold.
+  const audioActive = isLiveKitConnected && activeSpeakerIds.size > 0;
 
   useEffect(() => {
     if (isConnected && roomId) {
@@ -629,9 +634,16 @@ export function LiveRoomSheet({
               <Text style={styles.liveText}>REC</Text>
             </View>
           )}
-          <Text style={[styles.listenerCount, { color: theme.colors.textSecondary }]}>
-            {participants.length} in room
-          </Text>
+          <LevelBars
+            testID="room-level"
+            active={audioActive}
+            color={audioActive ? LIVE_COLOR : theme.colors.textSecondary}
+          />
+          {anonymous ? null : (
+            <Text style={[styles.listenerCount, { color: theme.colors.textSecondary }]}>
+              {participants.length} in room
+            </Text>
+          )}
         </View>
 
         <View style={styles.headerRight}>

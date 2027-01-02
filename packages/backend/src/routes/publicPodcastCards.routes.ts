@@ -9,7 +9,7 @@ import { getPublicPodcastCards } from '../controllers/publicPodcastCards.control
  * limiter does — the store is Redis, and a raw client IP never reaches a store
  * at rest. `req.ip` is the real client (`config/trustProxy.ts`).
  */
-function clientBucket(req: Request): string {
+export function clientBucket(req: Request): string {
   const salt = process.env.IP_HASH_SALT || process.env.DEVICE_ID_SALT || '';
   return createHmac('sha256', salt)
     .update(`rl|${ipKeyGenerator(req.ip ?? '')}`)

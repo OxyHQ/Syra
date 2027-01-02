@@ -76,6 +76,9 @@ export interface RoomRadio extends Open {
   id: string;
   stationName: string;
   officialSiteUrl: string;
+  /** `direct`: the app plays `streamUrl` from the station. `ingress`: the station is in the LiveKit room. */
+  playback?: 'direct' | 'ingress' | null;
+  streamUrl?: string | null;
   /** The licence the station broadcasts under, for one that asks to be credited. */
   licence?: { name: string; url: string } | null;
 }
@@ -318,6 +321,8 @@ const radioCheck = looseObject<RoomRadio>({
   id: string,
   stationName: string,
   officialSiteUrl: string,
+  playback: nullish(oneOf(['direct', 'ingress'] as const)),
+  streamUrl: nullish(string),
   licence: nullish(object<{ name: string; url: string }>({ name: string, url: string })),
 });
 
