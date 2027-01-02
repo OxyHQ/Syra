@@ -24,68 +24,16 @@ import express from 'express';
 import type { Server } from 'http';
 import type { Server as SocketIOServer } from 'socket.io';
 import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
+import { radioFakes } from '../test/radioFakes';
 import { clearDb, connectDb, disconnectDb } from '../test/postgres';
 import { stubComplianceReviewers } from '../test/complianceReview';
 import { findRoomById } from '../db/rooms/rooms';
 import { findLiveRoomIdsForStation, findRadioStationById } from '../db/rooms/radio';
 import { RoomStatus } from '../db/rooms/types';
 import { oxy } from '../oxyClient';
-import * as realLiveKit from '../utils/livekit';
-import * as realUpstream from '../utils/safeUpstreamFetch';
 import { closeIO, initializeIO } from '../utils/socket';
-import { handleRadioIngressEnded } from '../services/radioStations/radioRooms';
 import radioStationsRoutes from './radioStations.routes';
 import roomsRoutes from './rooms.routes';
-
-// ── The boundaries ────────────────────────────────────────────────────────────
-
-let fakesOn = false;
-const realEnsure = realLiveKit.ensureLiveKitRoomForRoom;
-const realCreateIngress = realLiveKit.createRoomUrlIngress;
-const realDeleteIngress = realLiveKit.deleteIngress;
-const realDeleteRoom = realLiveKit.deleteLiveKitRoomForRoom;
-const realFetch = realUpstream.fetchUpstreamFollowingRedirects;
-
-const ingressRequests: Array<{ roomId: string; url: string }> = [];
-const deletedIngresses: string[] = [];
-let ingressCounter = 0;
-/** What the station's server answers the probe with. */
-let upstream = { statusCode: 200, contentType: 'audio/mpeg' };
-
-mock.module('../utils/livekit', () => ({
-  ...realLiveKit,
-  ensureLiveKitRoomForRoom: async (...args: Parameters<typeof realEnsure>) =>
-    fakesOn ? undefined : realEnsure(...args),
-  createRoomUrlIngress: async (roomId: string, url: string) => {
-    if (!fakesOn) return realCreateIngress(roomId, url);
-    ingressRequests.push({ roomId, url });
-    ingressCounter += 1;
-    return { ingressId: `ingress-${ingressCounter}` } as Awaited<
-      ReturnType<typeof realCreateIngress>
-    >;
-  },
-  deleteIngress: async (ingressId: string) => {
-    if (!fakesOn) return realDeleteIngress(ingressId);
-    deletedIngresses.push(ingressId);
-  },
-  deleteLiveKitRoomForRoom: async (roomId: string) =>
-    fakesOn ? undefined : realDeleteRoom(roomId),
-}));
-
-mock.module('../utils/safeUpstreamFetch', () => ({
-  ...realUpstream,
-  fetchUpstreamFollowingRedirects: async (...args: Parameters<typeof realFetch>) => {
-    if (!fakesOn) return realFetch(...args);
-    return {
-      response: {
-        statusCode: upstream.statusCode,
-        headers: { 'content-type': upstream.contentType },
-        destroy: () => {},
-      },
-      finalUrl: String(args[0]),
-    };
-  },
-}));
 
 const fakeIO = {
   emit: () => true,
@@ -106,7 +54,7 @@ let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
-  fakesOn = true;
+  radioFakes.on();
   await connectDb();
   initializeIO(fakeIO);
 
@@ -145,19 +93,17 @@ beforeEach(() => {
   getMany = spyOn(oxy.users, 'getMany').mockResolvedValue([
     { id: PROFILE, username: 'gothamist', languages: ['es-MX'] } as never,
   ]);
-  upstream = { statusCode: 200, contentType: 'audio/mpeg' };
+  radioFakes.reset();
 });
 
 afterEach(async () => {
   reviewers.restore();
   getMany.mockRestore();
   await clearDb();
-  ingressRequests.length = 0;
-  deletedIngresses.length = 0;
 });
 
 afterAll(async () => {
-  fakesOn = false;
+  radioFakes.off();
   closeIO();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await disconnectDb();
@@ -233,7 +179,7 @@ describe('attaching a station', () => {
     expect(station.language).toBe('es');
     expect(station.category).toBe('music');
     expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect(ingressRequests).toEqual([]);
+    expect(radioFakes.ingressRequests).toEqual([]);
   });
 
   it('refuses a second station for the same profile, a missing profile and bad input', async () => {
@@ -272,7 +218,7 @@ describe('enabling a station', () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as { code: string }).code).toBe('radio_terms_not_checked');
     expect((await findRadioStationById(station.id))?.enabled).toBe(false);
-    expect(ingressRequests).toEqual([]);
+    expect(radioFakes.ingressRequests).toEqual([]);
   });
 
   it('puts the station on air through the existing URL ingress, unrecorded', async () => {
@@ -292,7 +238,7 @@ describe('enabling a station', () => {
       radioStationId: station.id,
       activeStreamUrl: STREAM,
     });
-    expect(ingressRequests).toEqual([{ roomId: room?.id ?? '', url: STREAM }]);
+    expect(radioFakes.ingressRequests).toEqual([{ roomId: room?.id ?? '', url: STREAM }]);
   });
 
   it('says so on the room, links the official site and never shows the stream URL', async () => {
@@ -320,9 +266,40 @@ describe('enabling a station', () => {
     expect(one.room.radio?.stationName).toBe('Radio Ejemplo');
   });
 
+  it('shows the licence of a licensed station on its room, and nothing for the others', async () => {
+    const licensed = await attach({
+      licenceName: 'CC BY-NC-SA 4.0',
+      licenceUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    });
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${licensed.id}/enable`);
+    const listed = (await (await call(STRANGER, 'GET', '/rooms?status=live')).json()) as {
+      rooms: Array<{ radio?: { licence?: { name: string; url: string } } }>;
+    };
+    expect(listed.rooms[0]?.radio?.licence).toEqual({
+      name: 'CC BY-NC-SA 4.0',
+      url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    });
+
+    const half = await call(ADMIN, 'POST', '/radio-stations/admin/stations', {
+      profileOxyUserId: 'oxy-other-profile',
+      stationName: 'X',
+      officialSiteUrl: SITE,
+      streamUrl: STREAM,
+      licenceName: 'CC BY-NC-SA 4.0',
+    });
+    expect(half.status).toBe(400);
+  });
+
+  it('plays an Ogg stream served as application/ogg', async () => {
+    const station = await attach();
+    radioFakes.upstream = { statusCode: 200, contentType: 'application/ogg' };
+    const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    expect(res.status).toBe(200);
+  });
+
   it('stays off, with no room, when the station stream is not audio or not reachable', async () => {
     const station = await attach();
-    upstream = { statusCode: 200, contentType: 'text/html' };
+    radioFakes.upstream = { statusCode: 200, contentType: 'text/html' };
     const notAudio = await call(
       ADMIN,
       'POST',
@@ -330,13 +307,13 @@ describe('enabling a station', () => {
     );
     expect(notAudio.status).toBe(400);
 
-    upstream = { statusCode: 503, contentType: 'audio/mpeg' };
+    radioFakes.upstream = { statusCode: 503, contentType: 'audio/mpeg' };
     const down = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     expect(down.status).toBe(502);
 
     expect((await findRadioStationById(station.id))?.enabled).toBe(false);
     expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect(ingressRequests).toEqual([]);
+    expect(radioFakes.ingressRequests).toEqual([]);
   });
 
   it('cannot be edited while it is on the air', async () => {
@@ -366,7 +343,7 @@ describe('the ways down', () => {
     });
     expect(off.status).toBe(200);
     expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect(deletedIngresses.length).toBeGreaterThan(0);
+    expect(radioFakes.deletedIngresses.length).toBeGreaterThan(0);
 
     const on = await call(OWNER, 'PATCH', `/radio-stations/${station.id}/owner`, { enabled: true });
     expect(on.status).toBe(200);
@@ -405,38 +382,5 @@ describe('the ways down', () => {
     expect(res.status).toBe(200);
     expect(await findRadioStationById(station.id)).toBeUndefined();
     expect(await liveRoomOf(station.id)).toBeUndefined();
-  });
-});
-
-describe('a stream that drops', () => {
-  it('restarts once, then ends the room instead of looping', async () => {
-    const station = await attach();
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
-    expect(room).toBeDefined();
-    if (!room) return;
-
-    // First drop: the stream is started again on the same room.
-    expect(await handleRadioIngressEnded(room)).toBe(true);
-    expect(ingressRequests).toHaveLength(2);
-    expect((await liveRoomOf(station.id))?.id).toBe(room.id);
-
-    // A second drop inside the window: the room ends, the station stays enabled.
-    const again = await findRoomById(room.id);
-    if (!again) throw new Error('room disappeared');
-    expect(await handleRadioIngressEnded(again)).toBe(true);
-    expect(ingressRequests).toHaveLength(2);
-    expect(await liveRoomOf(station.id)).toBeUndefined();
-    const after = await findRadioStationById(station.id);
-    expect(after?.enabled).toBe(true);
-    expect(after?.lastErrorAt).not.toBeNull();
-  });
-
-  it('is not its business when the room is not a radio room', async () => {
-    const station = await attach();
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
-    if (!room) throw new Error('no room');
-    expect(await handleRadioIngressEnded({ ...room, radioStationId: null })).toBe(false);
   });
 });

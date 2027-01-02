@@ -9,7 +9,8 @@
 - A room that is an official radio broadcast carries `radio` (`{ id, stationName,
   officialSiteUrl }`; never the stream URL). `LiveRoomSheet` shows `RadioNotice` for it:
   who the broadcast is from, that it is played from its website, and a link to the
-  official site. Strings are `agora.radio.*`, `agora.category.*` and `agora.language.*`;
+  official site and, for a station that broadcasts under a licence that asks to be
+  credited, the licence (`radio.licence`, `{ name, url }`), linked. Strings are `agora.radio.*`, `agora.category.*` and `agora.language.*`;
   a host with a translator injects `t`, others get the English copy.
 
 ## 0.27.2

@@ -12,6 +12,7 @@ import type { RoomRadio } from '../types';
 export const RADIO_STRINGS: Record<string, string> = {
   'agora.radio.label': 'Official broadcast from {station}, played from its website',
   'agora.radio.officialSite': 'Official site',
+  'agora.radio.licence': 'Licence: {licence}',
 };
 
 // `Linking` is read off the namespace at press time, not imported by name: a test that
@@ -20,7 +21,8 @@ export const RADIO_STRINGS: Record<string, string> = {
 /**
  * What a room says when it plays a radio station: whose broadcast it is, that it
  * is played from the station's own website (it is not made on Syra), and a link to
- * that site.
+ * that site; and, for a station that broadcasts under a licence that asks to be
+ * credited, the licence, linked to the page that states it.
  */
 export function RadioNotice({ radio }: { radio: RoomRadio }) {
   const { useTheme, t } = useLiveConfig();
@@ -28,10 +30,13 @@ export function RadioNotice({ radio }: { radio: RoomRadio }) {
 
   const tr = useCallback(
     (key: string): string => {
-      const text = t ? t(key, { station: radio.stationName }) : (RADIO_STRINGS[key] ?? key);
-      return text.replace('{station}', radio.stationName);
+      const licence = radio.licence?.name ?? '';
+      const text = t
+        ? t(key, { station: radio.stationName, licence })
+        : (RADIO_STRINGS[key] ?? key);
+      return text.replace('{station}', radio.stationName).replace('{licence}', licence);
     },
-    [t, radio.stationName],
+    [t, radio.stationName, radio.licence?.name],
   );
 
   return (
@@ -51,6 +56,17 @@ export function RadioNotice({ radio }: { radio: RoomRadio }) {
           {tr('agora.radio.officialSite')}
         </Text>
       </TouchableOpacity>
+      {radio.licence ? (
+        <TouchableOpacity
+          accessibilityRole="link"
+          style={styles.action}
+          onPress={() => void ReactNative.Linking.openURL(radio.licence?.url ?? '')}
+        >
+          <Text style={[styles.link, { color: theme.colors.primary }]}>
+            {tr('agora.radio.licence')}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }

@@ -56,6 +56,10 @@ import episodesRoutes from './src/routes/episodes.routes';
 import entityProfileRoutes from './src/routes/entityProfile.routes';
 import roomsRoutes from './src/routes/rooms.routes';
 import radioStationsRoutes from './src/routes/radioStations.routes';
+import {
+  startRadioReconciler,
+  stopRadioReconciler,
+} from './src/services/radioStations/radioRooms';
 import robotsRoutes from './src/routes/robots.routes';
 import housesRoutes from './src/routes/houses.routes';
 import seriesRoutes from './src/routes/series.routes';
@@ -519,6 +523,11 @@ const bootServer = async () => {
   // and deleting an object twice is not an error.
   startAbandonedAudioUploadSweeper();
 
+  // Radio rooms: every enabled station is kept on air by the server itself, at boot
+  // and every minute, with a backoff that survives restarts. See
+  // services/radioStations/radioRooms.ts.
+  startRadioReconciler();
+
   // Oxy Files (ADR 0043): deliver queued file references, reconcile them
   // nightly, and flush the legacy-image-read counts the bucket retirement waits
   // on. See services/oxyFiles/workers.ts.
@@ -562,6 +571,7 @@ async function shutdown() {
   await Promise.all([httpClosed, new Promise<void>((resolve) => io.close(() => resolve()))]);
   await activity.stop();
   stopOxyFilesWorkers();
+  stopRadioReconciler();
   clearTimeout(timeout);
   process.exit(0);
 }

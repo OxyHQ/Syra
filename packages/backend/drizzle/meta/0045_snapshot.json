@@ -1,5 +1,5 @@
 {
-  "id": "3bb5de57-ffa8-4923-b524-fecf5721a84d",
+  "id": "e1ce9255-514c-478a-aab5-5074ea0c653a",
   "prevId": "48e7879b-a248-4cbd-9694-9312dfd4c3d3",
   "version": "7",
   "dialect": "postgresql",
@@ -11043,6 +11043,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "licence_name": {
+          "name": "licence_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "licence_url": {
+          "name": "licence_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "category": {
           "name": "category",
           "type": "text",
@@ -11086,6 +11098,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "failure_count": {
+          "name": "failure_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11102,6 +11127,22 @@
         }
       },
       "indexes": {
+        "radio_stations_enabled_idx": {
+          "name": "radio_stations_enabled_idx",
+          "columns": [
+            {
+              "expression": "enabled",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"radio_stations\".\"enabled\" = true",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "radio_stations_claimed_by_idx": {
           "name": "radio_stations_claimed_by_idx",
           "columns": [
@@ -11151,6 +11192,14 @@
         "radio_stations_urls_length_check": {
           "name": "radio_stations_urls_length_check",
           "value": "char_length(\"radio_stations\".\"official_site_url\") <= 2048 and char_length(\"radio_stations\".\"stream_url\") <= 2048"
+        },
+        "radio_stations_licence_check": {
+          "name": "radio_stations_licence_check",
+          "value": "(\"radio_stations\".\"licence_name\" is null) = (\"radio_stations\".\"licence_url\" is null) and (\"radio_stations\".\"licence_name\" is null or (char_length(\"radio_stations\".\"licence_name\") between 1 and 120 and char_length(\"radio_stations\".\"licence_url\") <= 2048))"
+        },
+        "radio_stations_failure_count_check": {
+          "name": "radio_stations_failure_count_check",
+          "value": "\"radio_stations\".\"failure_count\" >= 0"
         }
       },
       "isRLSEnabled": false

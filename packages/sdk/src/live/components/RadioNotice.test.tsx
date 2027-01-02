@@ -94,6 +94,33 @@ describe('RadioNotice', () => {
     );
   });
 
+  test("shows a licensed station's licence as a link to where it is written", async () => {
+    const licensed = {
+      ...radio,
+      licence: {
+        name: 'CC BY-NC-SA 4.0',
+        url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+      },
+    };
+    let renderer!: Renderer;
+    await act(async () => {
+      renderer = create(<RadioNotice radio={licensed} />);
+    });
+    expect(textOf(renderer.root)).toContain('Radio Ejemplo');
+    expect(textOf(renderer.root)).toContain('Licence: CC BY-NC-SA 4.0');
+    const links = renderer.root.findAll(
+      (n) => typeof n.type !== 'string' && n.props.accessibilityRole === 'link',
+    );
+    expect(links).toHaveLength(2);
+    await act(async () => links[1]?.props.onPress());
+    expect(openURL).toHaveBeenCalledWith('https://creativecommons.org/licenses/by-nc-sa/4.0/');
+  });
+
+  test('has no licence line for a station without one', async () => {
+    const renderer = await render();
+    expect(textOf(renderer.root)).not.toContain('Licence');
+  });
+
   test("links to the station's official site", async () => {
     const renderer = await render();
     const link = renderer.root.find(

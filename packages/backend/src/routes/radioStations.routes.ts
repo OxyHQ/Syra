@@ -1,6 +1,5 @@
 import { Router, type Response } from 'express';
 import { isLiveEntityId } from '@oxy.so/db';
-import { getPrimaryLanguage } from '@oxy.so/core';
 import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
 import {
   deleteRadioStation,
@@ -21,6 +20,15 @@ import {
   startRadioRoom,
   stopRadioRooms,
 } from '../services/radioStations/radioRooms';
+import {
+  STATION_NAME_MAX,
+  parseHttpUrl,
+  parseLicence,
+  parseOptionalCategory,
+  parseOptionalLanguage,
+  parseText,
+  profileLanguage,
+} from '../services/radioStations/radioInput';
 import { describeErrorSafely } from '../utils/error';
 import { logger } from '../utils/logger';
 import { getParam } from '../utils/reqParams';
@@ -44,35 +52,7 @@ import { getParam } from '../utils/reqParams';
 /** Mounted behind `oxy.middleware.auth()`: the owner's routes and the admin's. */
 const authRouter = Router();
 
-const STATION_NAME_MAX = 120;
-const URL_MAX = 2048;
 const ADMIN_LIST_LIMIT = 200;
-
-type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
-
-function parseText(value: unknown, field: string, max: number): Parsed<string> {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    return { ok: false, message: `${field} is required` };
-  }
-  const trimmed = value.trim();
-  if (trimmed.length > max) return { ok: false, message: `${field} is too long` };
-  return { ok: true, value: trimmed };
-}
-
-/** An http(s) URL, which is all a link or a stream may be. */
-function parseHttpUrl(value: unknown, field: string): Parsed<string> {
-  const text = parseText(value, field, URL_MAX);
-  if (!text.ok) return text;
-  try {
-    const { protocol } = new URL(text.value);
-    if (protocol !== 'http:' && protocol !== 'https:') {
-      return { ok: false, message: `${field} must be an http or https URL` };
-    }
-  } catch {
-    return { ok: false, message: `${field} is not a valid URL` };
-  }
-  return { ok: true, value: text.value };
-}
 
 /** A station by the id in the path, or the response that says there is none. */
 async function loadStation(req: AuthRequest, res: Response): Promise<RadioStationRow | undefined> {
@@ -118,7 +98,12 @@ async function enableStation(
     return undefined;
   }
 
-  const enabled = await updateRadioStation(station.id, { enabled: true, lastErrorAt: null });
+  const enabled = await updateRadioStation(station.id, {
+    enabled: true,
+    lastErrorAt: null,
+    failureCount: 0,
+    retryAt: null,
+  });
   if (!enabled) {
     res.status(404).json({ message: 'Radio station not found' });
     return undefined;
@@ -238,7 +223,7 @@ authRouter.get(
  * Attach a station to a profile — always OFF.
  * POST /api/radio-stations/admin/stations
  * Body: { profileOxyUserId, stationName, officialSiteUrl, streamUrl, category?,
- *         language?, claimedByOxyUserId?, termsChecked? }
+ *         language?, licenceName?, licenceUrl?, claimedByOxyUserId?, termsChecked? }
  *
  * The profile must be an existing Oxy account (an imported profile is one). A
  * category or language left out is inferred from it, like a room's.
@@ -257,14 +242,14 @@ authRouter.post(
       if (invalid && !invalid.ok) return res.status(400).json({ message: invalid.message });
       if (!profile.ok || !name.ok || !site.ok || !stream.ok) return;
 
-      let category = parseRoomCategory(body.category);
-      if (body.category != null && !category) {
-        return res.status(400).json({ message: 'category is not a known category' });
-      }
-      let language = parseLanguageCode(body.language);
-      if (body.language != null && !language) {
-        return res.status(400).json({ message: 'language must be a language code such as "es"' });
-      }
+      const parsedCategory = parseOptionalCategory(body.category);
+      if (!parsedCategory.ok) return res.status(400).json({ message: parsedCategory.message });
+      const parsedLanguage = parseOptionalLanguage(body.language);
+      if (!parsedLanguage.ok) return res.status(400).json({ message: parsedLanguage.message });
+      const licence = parseLicence(body.licenceName, body.licenceUrl);
+      if (!licence.ok) return res.status(400).json({ message: licence.message });
+      let category = parsedCategory.value;
+      let language = parsedLanguage.value;
 
       let account;
       try {
@@ -277,7 +262,7 @@ authRouter.post(
       }
       if (!account) return res.status(404).json({ message: 'Profile not found' });
 
-      language ??= parseLanguageCode(getPrimaryLanguage(account));
+      language ??= profileLanguage(account);
       category ??= await findLatestCategoryForHost(profile.value);
 
       const station = await insertRadioStation({
@@ -289,6 +274,8 @@ authRouter.post(
         stationName: name.value,
         officialSiteUrl: site.value,
         streamUrl: stream.value,
+        licenceName: licence.value?.name ?? null,
+        licenceUrl: licence.value?.url ?? null,
         category,
         language,
         termsCheckedAt: body.termsChecked === true ? new Date() : null,
@@ -325,9 +312,15 @@ authRouter.patch(
       const body = req.body ?? {};
       const patch: UpdateRadioStationInput = {};
       const editsBroadcast =
-        ['stationName', 'officialSiteUrl', 'streamUrl', 'category', 'language'].some(
-          (key) => body[key] !== undefined,
-        ) || body.termsChecked === false;
+        [
+          'stationName',
+          'officialSiteUrl',
+          'streamUrl',
+          'category',
+          'language',
+          'licenceName',
+          'licenceUrl',
+        ].some((key) => body[key] !== undefined) || body.termsChecked === false;
 
       if (body.stationName !== undefined) {
         const parsed = parseText(body.stationName, 'stationName', STATION_NAME_MAX);
@@ -345,18 +338,24 @@ authRouter.patch(
         patch.streamUrl = parsed.value;
       }
       if (body.category !== undefined) {
-        const category = body.category === null ? null : parseRoomCategory(body.category);
-        if (category === undefined) {
-          return res.status(400).json({ message: 'category is not a known category' });
+        const category = body.category === null ? null : parseOptionalCategory(body.category);
+        if (category !== null && !category.ok) {
+          return res.status(400).json({ message: category.message });
         }
-        patch.category = category;
+        patch.category = category === null ? null : (category.value ?? null);
       }
       if (body.language !== undefined) {
-        const language = body.language === null ? null : parseLanguageCode(body.language);
-        if (language === undefined) {
-          return res.status(400).json({ message: 'language must be a language code such as "es"' });
+        const language = body.language === null ? null : parseOptionalLanguage(body.language);
+        if (language !== null && !language.ok) {
+          return res.status(400).json({ message: language.message });
         }
-        patch.language = language;
+        patch.language = language === null ? null : (language.value ?? null);
+      }
+      if (body.licenceName !== undefined || body.licenceUrl !== undefined) {
+        const licence = parseLicence(body.licenceName, body.licenceUrl);
+        if (!licence.ok) return res.status(400).json({ message: licence.message });
+        patch.licenceName = licence.value?.name ?? null;
+        patch.licenceUrl = licence.value?.url ?? null;
       }
       if (body.claimedByOxyUserId !== undefined) {
         if (body.claimedByOxyUserId !== null && typeof body.claimedByOxyUserId !== 'string') {

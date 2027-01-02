@@ -435,6 +435,8 @@ const HLS_PLAYLIST_CONTENT_TYPES: ReadonlySet<string> = new Set([
 const OPAQUE_BINARY_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'application/octet-stream',
   'binary/octet-stream',
+  // An Ogg stream served as `application/ogg` (an Icecast/giss.tv radio in Vorbis).
+  'application/ogg',
 ]);
 
 function isPlayableAudioContentType(family: string): boolean {

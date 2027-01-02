@@ -1,0 +1,418 @@
+/**
+ * A station is data, and the server keeps it on air: the reconciler that starts a
+ * room for every enabled station at boot, restarts one whose stream dropped with a
+ * backoff that survives restarts, and puts one out the moment an admin disables it;
+ * and the operator command that writes the data. LiveKit and the station's server
+ * are faked (`test/radioFakes.ts`).
+ */
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { radioFakes } from '../../test/radioFakes';
+import { clearDb, connectDb, disconnectDb } from '../../test/postgres';
+import {
+  findLiveRoomIdsForStation,
+  findRadioStationById,
+  insertRadioStation,
+  updateRadioStation,
+  type RadioStationRow,
+} from '../../db/rooms/radio';
+import { findRoomById } from '../../db/rooms/rooms';
+import { listenUrl, loadSpecs, parseArgs, run } from '../../scripts/attachRadioStation';
+import { applyAttach, parseStationSpec, planAttach } from './attachRadioStation';
+import {
+  RADIO_RECONCILE_INTERVAL_MS,
+  radioBackoffMs,
+  radioEnableBlocker,
+  reconcileRadioStation,
+  reconcileRadioStations,
+} from './radioRooms';
+
+beforeAll(async () => {
+  radioFakes.on();
+  await connectDb();
+});
+afterEach(async () => {
+  radioFakes.reset();
+  await clearDb();
+});
+afterAll(async () => {
+  radioFakes.off();
+  await disconnectDb();
+});
+
+const STREAM = 'https://stream.example.org/live.mp3';
+
+async function station(
+  fields: Partial<Parameters<typeof insertRadioStation>[0]> & { enabled?: boolean } = {},
+): Promise<RadioStationRow> {
+  const { enabled, ...rest } = fields;
+  const created = await insertRadioStation({
+    profileOxyUserId: 'profile-1',
+    stationName: 'Radio Ejemplo',
+    officialSiteUrl: 'https://radio.example.org',
+    streamUrl: STREAM,
+    category: 'music',
+    language: 'es',
+    termsCheckedAt: new Date(),
+    createdByOxyUserId: 'operator',
+    ...rest,
+  });
+  if (!created) throw new Error('station not created');
+  if (!enabled) return created;
+  return (await updateRadioStation(created.id, { enabled: true })) ?? created;
+}
+
+const refresh = async (id: string) => {
+  const found = await findRadioStationById(id);
+  if (!found) throw new Error('station gone');
+  return found;
+};
+
+describe('the backoff', () => {
+  it('doubles from 30 s up to 15 min', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 10].map(radioBackoffMs)).toEqual([
+      30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000, 900_000,
+    ]);
+    expect(RADIO_RECONCILE_INTERVAL_MS).toBe(60_000);
+  });
+
+  it('will not switch a station on without its terms, or against an admin', () => {
+    const now = new Date();
+    expect(radioEnableBlocker({ termsCheckedAt: null, adminDisabledAt: null })).toBe(
+      'terms_not_checked',
+    );
+    expect(radioEnableBlocker({ termsCheckedAt: now, adminDisabledAt: now })).toBe(
+      'admin_disabled',
+    );
+    expect(radioEnableBlocker({ termsCheckedAt: now, adminDisabledAt: null })).toBeNull();
+  });
+});
+
+describe('the reconciler', () => {
+  it('puts an enabled station on air at boot with nobody signed in', async () => {
+    const enabled = await station({ enabled: true });
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([]);
+
+    expect(await reconcileRadioStations()).toMatchObject({ started: 1, failed: 0 });
+
+    const [roomId] = await findLiveRoomIdsForStation(enabled.id);
+    const room = roomId ? await findRoomById(roomId) : undefined;
+    expect(room).toMatchObject({
+      host: 'profile-1',
+      title: 'Radio Ejemplo',
+      type: 'broadcast',
+      status: 'live',
+      recordingEnabled: false,
+      radioStationId: enabled.id,
+      activeStreamUrl: STREAM,
+    });
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it('leaves a healthy station alone, however often it looks', async () => {
+    await station({ enabled: true });
+    await reconcileRadioStations();
+    expect(await reconcileRadioStations()).toMatchObject({ healthy: 1, started: 0 });
+    expect(await reconcileRadioStations()).toMatchObject({ healthy: 1, started: 0 });
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it('skips a station that is off, has no terms, or was disabled by an admin', async () => {
+    await station({ profileOxyUserId: 'p-off' });
+    await station({ profileOxyUserId: 'p-admin', enabled: true }).then((s) =>
+      updateRadioStation(s.id, { enabled: false, adminDisabledAt: new Date() }),
+    );
+    expect(await reconcileRadioStations()).toEqual({
+      off: 0,
+      healthy: 0,
+      started: 0,
+      failed: 0,
+      waiting: 0,
+    });
+    expect(radioFakes.ingressRequests).toEqual([]);
+  });
+
+  it('restarts a stream that dropped on the same room, then backs off', async () => {
+    const enabled = await station({ enabled: true });
+    const start = new Date('2027-01-02T10:00:00Z');
+    await reconcileRadioStation(enabled, start);
+    const [roomId] = await findLiveRoomIdsForStation(enabled.id);
+
+    radioFakes.dropAll();
+    const droppedOnce = await reconcileRadioStation(
+      await refresh(enabled.id),
+      new Date(start.getTime() + 61_000),
+    );
+    expect(droppedOnce).toBe('started');
+    expect(radioFakes.ingressRequests).toHaveLength(2);
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([roomId]);
+
+    // Dropped again straight away: the backoff holds the restart back.
+    radioFakes.dropAll();
+    const soon = await reconcileRadioStation(
+      await refresh(enabled.id),
+      new Date(start.getTime() + 62_000),
+    );
+    expect(soon).toBe('waiting');
+    expect(radioFakes.ingressRequests).toHaveLength(2);
+
+    // When it has run out, the station is restarted.
+    const later = await refresh(enabled.id);
+    expect(later.failureCount).toBeGreaterThanOrEqual(2);
+    const afterBackoff = new Date((later.retryAt?.getTime() ?? 0) + 1);
+    expect(await reconcileRadioStation(later, afterBackoff)).toBe('started');
+    expect(radioFakes.ingressRequests).toHaveLength(3);
+  });
+
+  it('starts the backoff over once the station is seen playing', async () => {
+    const enabled = await station({ enabled: true });
+    await reconcileRadioStation(enabled);
+    radioFakes.dropAll();
+    await reconcileRadioStation(await refresh(enabled.id), new Date(Date.now() + 120_000));
+    expect((await refresh(enabled.id)).failureCount).toBeGreaterThan(0);
+
+    expect(await reconcileRadioStation(await refresh(enabled.id))).toBe('healthy');
+    expect(await refresh(enabled.id)).toMatchObject({ failureCount: 0, retryAt: null });
+  });
+
+  it('retries a stream that will not play, with a growing wait, and lists no dead room', async () => {
+    const enabled = await station({ enabled: true });
+    radioFakes.upstream = { statusCode: 503, contentType: 'audio/mpeg' };
+    const t0 = new Date('2027-01-02T10:00:00Z');
+
+    expect(await reconcileRadioStation(enabled, t0)).toBe('failed');
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([]);
+    expect(
+      await reconcileRadioStation(await refresh(enabled.id), new Date(t0.getTime() + 5_000)),
+    ).toBe('waiting');
+    const first = await refresh(enabled.id);
+    expect(first.failureCount).toBe(1);
+    expect(first.lastErrorAt).not.toBeNull();
+
+    // The station comes back: the next permitted attempt puts it on air.
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg' };
+    expect(await reconcileRadioStation(first, new Date(t0.getTime() + 31_000))).toBe('started');
+    expect(await findLiveRoomIdsForStation(enabled.id)).toHaveLength(1);
+  });
+
+  it('lets only one instance restart a station at a time', async () => {
+    const enabled = await station({ enabled: true });
+    const outcomes = await Promise.all([
+      reconcileRadioStation(enabled),
+      reconcileRadioStation(enabled),
+      reconcileRadioStation(enabled),
+    ]);
+    expect(outcomes.filter((outcome) => outcome === 'started')).toHaveLength(1);
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it('does not read a LiveKit outage as a dead stream', async () => {
+    const enabled = await station({ enabled: true });
+    await reconcileRadioStation(enabled);
+    radioFakes.livekitDown = true;
+    expect(await reconcileRadioStation(await refresh(enabled.id))).toBe('healthy');
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it("ends the room the moment an admin's disable is seen", async () => {
+    const enabled = await station({ enabled: true });
+    await reconcileRadioStation(enabled);
+    const disabled = await updateRadioStation(enabled.id, {
+      enabled: false,
+      adminDisabledAt: new Date(),
+    });
+    expect(await reconcileRadioStation(disabled ?? enabled)).toBe('off');
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([]);
+  });
+});
+
+describe('the station data', () => {
+  const profile = { id: 'profile-1', language: 'en' };
+  const deps = {
+    resolveProfile: async (handle: string) =>
+      handle === 'missing@example.social' ? undefined : profile,
+  };
+  const spec = (over: Record<string, unknown> = {}) => {
+    const parsed = parseStationSpec(
+      {
+        profile: '@gothamist.com@bsky.social',
+        stationName: 'WNYC FM',
+        officialSiteUrl: 'https://www.wnyc.org/',
+        streamUrl: STREAM,
+        category: 'news',
+        termsChecked: true,
+        ...over,
+      },
+      'test',
+    );
+    if (!parsed.ok) throw new Error(parsed.message);
+    return parsed.value;
+  };
+
+  it('is checked: URLs must be http(s), a licence needs both halves, a category must exist', () => {
+    const bad = (over: Record<string, unknown>) => parseStationSpec({ ...spec(), ...over }, 'x').ok;
+    expect(bad({ streamUrl: 'ftp://x.example/a' })).toBe(false);
+    expect(bad({ officialSiteUrl: 'javascript:alert(1)' })).toBe(false);
+    expect(bad({ licenceName: 'CC BY-NC-SA 4.0' })).toBe(false);
+    expect(bad({ licenceName: 'CC BY-NC-SA 4.0', licenceUrl: 'https://cc.example/' })).toBe(true);
+    expect(bad({ category: 'gossip' })).toBe(false);
+    expect(bad({ profile: '' })).toBe(false);
+    expect(spec().profile).toBe('gothamist.com@bsky.social');
+  });
+
+  it('creates, switches on and starts a station, and a second run changes nothing', async () => {
+    const plan = await planAttach(spec(), {}, deps);
+    expect(plan).toMatchObject({ action: 'create', blocked: undefined });
+    expect(plan.desired).toMatchObject({ category: 'news', language: 'en' });
+
+    const result = await applyAttach(plan, { operator: 'operator-1' });
+    expect(result.reconcile).toBe('started');
+    expect(result.roomId).toBeDefined();
+    const created = await refresh(result.stationId);
+    expect(created).toMatchObject({
+      enabled: true,
+      stationName: 'WNYC FM',
+      language: 'en',
+      createdByOxyUserId: 'operator-1',
+    });
+    expect(created.termsCheckedAt).not.toBeNull();
+
+    const again = await planAttach(spec(), {}, deps);
+    expect(again).toMatchObject({ action: 'unchanged', changes: [] });
+    const second = await applyAttach(again, { operator: 'operator-1' });
+    expect(second.reconcile).toBe('healthy');
+    expect(second.roomId).toBe(result.roomId);
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it('updates a station whose data changed and rebuilds its room from the new data', async () => {
+    const first = await applyAttach(await planAttach(spec(), {}, deps), { operator: 'o' });
+    const next = spec({
+      stationName: 'WNYC 93.9 FM',
+      licenceName: 'CC BY-NC-SA 4.0',
+      licenceUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    });
+    const plan = await planAttach(next, {}, deps);
+    expect(plan.action).toBe('update');
+    expect(plan.changes).toEqual(['stationName', 'licenceName', 'licenceUrl']);
+
+    const result = await applyAttach(plan, { operator: 'o' });
+    expect(result.reconcile).toBe('started');
+    expect(result.roomId).not.toBe(first.roomId);
+    const room = result.roomId ? await findRoomById(result.roomId) : undefined;
+    expect(room?.title).toBe('WNYC 93.9 FM');
+    expect(await findLiveRoomIdsForStation(first.stationId)).toEqual([result.roomId ?? '']);
+  });
+
+  it('refuses to switch on without the terms confirmed, or against an admin disable', async () => {
+    const noTerms = await planAttach(spec({ termsChecked: false }), {}, deps);
+    expect(noTerms.blocked).toMatch(/termsChecked/);
+    await expect(applyAttach(noTerms, { operator: 'o' })).rejects.toThrow(/termsChecked/);
+
+    const first = await applyAttach(await planAttach(spec(), {}, deps), { operator: 'o' });
+    await updateRadioStation(first.stationId, { enabled: false, adminDisabledAt: new Date() });
+    const blocked = await planAttach(spec(), {}, deps);
+    expect(blocked.blocked).toMatch(/admin disabled/);
+
+    const override = await planAttach(spec(), { clearAdminDisable: true }, deps);
+    expect(override.blocked).toBeUndefined();
+    const result = await applyAttach(override, { operator: 'o', clearAdminDisable: true });
+    expect(result.roomId).toBeDefined();
+    expect((await refresh(first.stationId)).adminDisabledAt).toBeNull();
+  });
+
+  it('fails on a profile that does not exist', async () => {
+    await expect(planAttach(spec({ profile: 'missing@example.social' }), {}, deps)).rejects.toThrow(
+      /profile not found/,
+    );
+  });
+});
+
+describe('the operator command', () => {
+  const deps = { resolveProfile: async () => ({ id: 'profile-1', language: 'es' }) };
+  const single = (over: Record<string, string | boolean> = {}) =>
+    parseArgs([
+      '--profile=wnyc@bsky.social',
+      '--name=WNYC FM',
+      '--site=https://www.wnyc.org/',
+      `--stream=${STREAM}`,
+      '--terms-checked',
+      ...Object.entries(over).map(([k, v]) => (v === true ? `--${k}` : `--${k}=${v}`)),
+    ]);
+
+  it('previews by default and writes nothing, even with --apply next to --dry-run', async () => {
+    const lines: string[] = [];
+    expect((await run(single(), (l) => lines.push(l), deps)).failed).toBe(0);
+    expect(lines[0]).toMatch(/PREVIEW/);
+    expect(lines.join('\n')).toContain('CREATE');
+    expect(radioFakes.ingressRequests).toEqual([]);
+
+    const dry = parseArgs([
+      ...['--dry-run', '--apply', '--operator=o'],
+      ...process.argv.slice(0, 0),
+    ]);
+    expect(dry.apply && dry.dryRun).toBe(true);
+    await run({ ...single(), apply: true, dryRun: true, operator: 'o' }, () => {}, deps);
+    expect(radioFakes.ingressRequests).toEqual([]);
+  });
+
+  it('applies with an operator, prints the room and its Mention listen URL, and is idempotent', async () => {
+    await expect(run({ ...single(), apply: true }, () => {}, deps)).rejects.toThrow(/--operator/);
+
+    const lines: string[] = [];
+    const first = await run(
+      { ...single(), apply: true, operator: 'o' },
+      (l) => lines.push(l),
+      deps,
+    );
+    expect(first).toEqual({ failed: 0, total: 1 });
+    const listen = lines.find((line) => line.includes('listen='));
+    expect(listen).toMatch(/room=\S+ listen=https:\/\/mention\.org\/live-rooms\//);
+
+    const again: string[] = [];
+    await run({ ...single(), apply: true, operator: 'o' }, (l) => again.push(l), deps);
+    expect(again.join('\n')).toContain('UNCHANGED');
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+    expect(listenUrl('abc')).toBe('https://mention.org/live-rooms/abc');
+  });
+
+  it('reports a station whose stream does not play and applies nothing for it', async () => {
+    radioFakes.upstream = { statusCode: 404, contentType: 'text/html' };
+    const lines: string[] = [];
+    const result = await run(
+      { ...single(), apply: true, operator: 'o' },
+      (l) => lines.push(l),
+      deps,
+    );
+    expect(result.failed).toBe(1);
+    expect(lines.join('\n')).toContain('stream check failed');
+    expect(radioFakes.ingressRequests).toEqual([]);
+  });
+});
+
+describe('the approved list (data/radio-stations.json)', () => {
+  it('is valid, one station per profile, each with a site and a stream', async () => {
+    const specs = await loadSpecs({ ...parseArgs([]), file: undefined });
+    expect(specs).toHaveLength(29);
+    expect(new Set(specs.map((s) => s.profile)).size).toBe(29);
+    for (const s of specs) {
+      expect(s.termsChecked).toBe(true);
+      expect(s.category).toBeDefined();
+      expect(s.language).toMatch(/^[a-z]{2}$/);
+    }
+  });
+
+  it('carries the licence for the three CC BY-NC-SA stations, and only them', async () => {
+    const specs = await loadSpecs({ ...parseArgs([]), file: undefined });
+    const licensed = specs.filter((s) => s.licenceName);
+    expect(licensed.map((s) => s.stationName).sort()).toEqual([
+      'Radio Anar',
+      'Radio Dreyeckland',
+      'Radio Tirso Libertaria',
+    ]);
+    for (const s of licensed) {
+      expect(s.licenceName).toMatch(/^CC BY-NC-SA/);
+      expect(s.licenceUrl).toMatch(/^https?:\/\//);
+    }
+  });
+});

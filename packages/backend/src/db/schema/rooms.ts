@@ -284,6 +284,7 @@ const ROOM_STREAM_DESCRIPTION_MAX_LENGTH = 500;
 /** Bounds of a radio station's config. */
 const RADIO_STATION_NAME_MAX_LENGTH = 120;
 const RADIO_URL_MAX_LENGTH = 2048;
+const RADIO_LICENCE_NAME_MAX_LENGTH = 120;
 
 /** `models/Series.ts:93-110,144-154`. */
 const SERIES_TITLE_MAX_LENGTH = 200;
@@ -545,6 +546,13 @@ export const radioStations = pgTable(
     officialSiteUrl: text().notNull(),
     /** The stream LiveKit pulls. Internal: registered in `PROTECTED_COLUMNS_BY_TABLE`. */
     streamUrl: text().notNull(),
+    /**
+     * The licence a station broadcasts under (`CC BY-NC-SA 4.0`) and where it is
+     * written, for a station whose licence asks to be named. Both or neither: a
+     * licence shown without its link, or a link without a name, says nothing.
+     */
+    licenceName: text(),
+    licenceUrl: text(),
     category: text({ enum: ROOM_CATEGORIES }),
     language: text(),
     enabled: boolean().notNull().default(false),
@@ -556,6 +564,14 @@ export const radioStations = pgTable(
     createdByOxyUserId: text().notNull(),
     /** The last time the stream could not be started or dropped; cleared when it plays. */
     lastErrorAt: timestamptz(),
+    /**
+     * The reconciler's backoff: how many restarts in a row the station has needed
+     * since it was last seen healthy, and the earliest the next one may begin
+     * (`services/radioStations/radioRooms.ts`). The same `retry_at` is the lease
+     * that lets only one API instance restart a station at a time.
+     */
+    failureCount: integer().notNull().default(0),
+    retryAt: timestamptz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -580,7 +596,14 @@ export const radioStations = pgTable(
       'radio_stations_urls_length_check',
       sql`char_length(${t.officialSiteUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))} and char_length(${t.streamUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))}`,
     ),
+    check(
+      'radio_stations_licence_check',
+      sql`(${t.licenceName} is null) = (${t.licenceUrl} is null) and (${t.licenceName} is null or (char_length(${t.licenceName}) between 1 and ${sql.raw(String(RADIO_LICENCE_NAME_MAX_LENGTH))} and char_length(${t.licenceUrl}) <= ${sql.raw(String(RADIO_URL_MAX_LENGTH))}))`,
+    ),
+    check('radio_stations_failure_count_check', sql`${t.failureCount} >= 0`),
     unique('radio_stations_profile_oxy_user_id_key').on(t.profileOxyUserId),
+    // The reconciler reads every enabled station each minute.
+    index('radio_stations_enabled_idx').on(t.enabled).where(sql`${t.enabled} = true`),
     // The claimant's own "my stations" lookup.
     index('radio_stations_claimed_by_idx')
       .on(t.claimedByOxyUserId)

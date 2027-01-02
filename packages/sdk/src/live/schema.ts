@@ -84,7 +84,12 @@ export const ZRoom = withUnderscoreIdFallback(
       category: z.enum(ROOM_CATEGORIES).nullish(),
       language: z.string().nullish(),
       radio: z
-        .object({ id: z.string(), stationName: z.string(), officialSiteUrl: z.string() })
+        .object({
+          id: z.string(),
+          stationName: z.string(),
+          officialSiteUrl: z.string(),
+          licence: z.object({ name: z.string(), url: z.string() }).nullish(),
+        })
         .passthrough()
         .nullish(),
       tags: z.array(z.string()).optional(),

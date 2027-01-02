@@ -76,6 +76,8 @@ export interface RoomRadio extends Open {
   id: string;
   stationName: string;
   officialSiteUrl: string;
+  /** The licence the station broadcasts under, for one that asks to be credited. */
+  licence?: { name: string; url: string } | null;
 }
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 export type SpeakerPermission = (typeof SPEAKER_PERMISSIONS)[number];
@@ -316,6 +318,7 @@ const radioCheck = looseObject<RoomRadio>({
   id: string,
   stationName: string,
   officialSiteUrl: string,
+  licence: nullish(object<{ name: string; url: string }>({ name: string, url: string })),
 });
 
 const podcastQueueItem = looseObject<PodcastQueueItem>({

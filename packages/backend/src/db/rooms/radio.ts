@@ -15,7 +15,7 @@
  * listed here.
  */
 
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { getDb, type DbOrTransaction } from '../postgres';
 import { radioStations, rooms } from '../schema/rooms';
 import type { RoomCategory } from './types';
@@ -29,6 +29,8 @@ export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
+  /** The licence the station broadcasts under, when it asks to be credited. */
+  licence?: { name: string; url: string };
 }
 
 export function toPublicRadio(station: RadioStationRow): PublicRadio {
@@ -36,6 +38,9 @@ export function toPublicRadio(station: RadioStationRow): PublicRadio {
     id: station.id,
     stationName: station.stationName,
     officialSiteUrl: station.officialSiteUrl,
+    ...(station.licenceName && station.licenceUrl
+      ? { licence: { name: station.licenceName, url: station.licenceUrl } }
+      : {}),
   };
 }
 
@@ -44,12 +49,16 @@ export interface AdminRadioStation extends PublicRadio {
   profileOxyUserId: string;
   claimedByOxyUserId: string | null;
   streamUrl: string;
+  licenceName: string | null;
+  licenceUrl: string | null;
   category: RoomCategory | null;
   language: string | null;
   enabled: boolean;
   termsCheckedAt: Date | null;
   adminDisabledAt: Date | null;
   lastErrorAt: Date | null;
+  failureCount: number;
+  retryAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,12 +69,16 @@ export function toAdminRadioStation(station: RadioStationRow): AdminRadioStation
     profileOxyUserId: station.profileOxyUserId,
     claimedByOxyUserId: station.claimedByOxyUserId,
     streamUrl: station.streamUrl,
+    licenceName: station.licenceName,
+    licenceUrl: station.licenceUrl,
     category: station.category,
     language: station.language,
     enabled: station.enabled,
     termsCheckedAt: station.termsCheckedAt,
     adminDisabledAt: station.adminDisabledAt,
     lastErrorAt: station.lastErrorAt,
+    failureCount: station.failureCount,
+    retryAt: station.retryAt,
     createdAt: station.createdAt,
     updatedAt: station.updatedAt,
   };
@@ -128,6 +141,8 @@ export interface InsertRadioStationInput {
   readonly stationName: string;
   readonly officialSiteUrl: string;
   readonly streamUrl: string;
+  readonly licenceName?: string | null;
+  readonly licenceUrl?: string | null;
   readonly category?: RoomCategory | null;
   readonly language?: string | null;
   readonly termsCheckedAt?: Date | null;
@@ -151,6 +166,8 @@ export async function insertRadioStation(
       stationName: input.stationName,
       officialSiteUrl: input.officialSiteUrl,
       streamUrl: input.streamUrl,
+      licenceName: input.licenceName ?? null,
+      licenceUrl: input.licenceUrl ?? null,
       category: input.category ?? null,
       language: input.language ?? null,
       termsCheckedAt: input.termsCheckedAt ?? null,
@@ -167,12 +184,16 @@ export type UpdateRadioStationInput = Partial<{
   stationName: string;
   officialSiteUrl: string;
   streamUrl: string;
+  licenceName: string | null;
+  licenceUrl: string | null;
   category: RoomCategory | null;
   language: string | null;
   enabled: boolean;
   termsCheckedAt: Date | null;
   adminDisabledAt: Date | null;
   lastErrorAt: Date | null;
+  failureCount: number;
+  retryAt: Date | null;
 }>;
 
 export async function updateRadioStation(
@@ -209,4 +230,61 @@ export async function findLiveRoomIdsForStation(
     .from(rooms)
     .where(and(eq(rooms.radioStationId, stationId), eq(rooms.status, 'live')));
   return found.map((room) => room.id);
+}
+
+/** Every station that should be on air: switched on and not disabled by an admin. */
+export async function listEnabledRadioStations(
+  db: DbOrTransaction = getDb(),
+): Promise<RadioStationRow[]> {
+  return db
+    .select()
+    .from(radioStations)
+    .where(and(eq(radioStations.enabled, true), isNull(radioStations.adminDisabledAt)))
+    .orderBy(asc(radioStations.createdAt));
+}
+
+/**
+ * Take the right to restart a station, atomically: the one caller whose update
+ * matches wins, so N API instances restart a station once. The claim counts a
+ * restart (`failure_count + 1`) and puts the next allowed one `nextDelayMs` away,
+ * which is the backoff; a station seen healthy resets both
+ * ({@link markRadioStationHealthy}). `undefined` when another instance holds it or
+ * the backoff has not run out.
+ */
+export async function claimRadioStationRestart(
+  id: string,
+  nextDelayMs: (failureCount: number) => number,
+  now: Date,
+  db: DbOrTransaction = getDb(),
+): Promise<RadioStationRow | undefined> {
+  const current = await findRadioStationById(id, db);
+  if (!current) return undefined;
+  const nextCount = current.failureCount + 1;
+  const [claimed] = await db
+    .update(radioStations)
+    .set({
+      failureCount: nextCount,
+      retryAt: new Date(now.getTime() + nextDelayMs(nextCount)),
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(radioStations.id, id),
+        eq(radioStations.failureCount, current.failureCount),
+        or(isNull(radioStations.retryAt), lte(radioStations.retryAt, now)),
+      ),
+    )
+    .returning();
+  return claimed;
+}
+
+/** The station was seen playing: the backoff starts over. */
+export async function markRadioStationHealthy(
+  id: string,
+  db: DbOrTransaction = getDb(),
+): Promise<void> {
+  await db
+    .update(radioStations)
+    .set({ failureCount: 0, retryAt: null })
+    .where(and(eq(radioStations.id, id), sql`${radioStations.failureCount} > 0`));
 }

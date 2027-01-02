@@ -18,6 +18,7 @@
     "migrate:audio-to-oxy": "bun src/scripts/migrateAudioToOxy.ts",
     "retire:legacy-audio-ladders": "bun src/scripts/retireLegacyAudioLadders.ts",
     "reseed:persons": "bun src/scripts/reseedPersons.ts",
+    "attach:radio-station": "bun src/scripts/attachRadioStation.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/db/migrate.ts",
     "db:check-locks": "oxy-db-check-migration-locks --migrations=drizzle --after=36 --hot-tables=catalog_entities,tracks,albums,playlists,podcasts,episodes,track_keys,track_hls_renditions",
