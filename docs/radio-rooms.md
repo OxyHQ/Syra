@@ -2,7 +2,8 @@
 
 An official radio station's stream, played in a Live Room. Syra does not make the
 broadcast: it plays the station's own stream, says whose it is, links to the
-station's site and takes the room down when asked.
+station's site and lets its owner, or an admin, take the room down. Anyone else uses the
+takedown form on oxy.so.
 
 ## How the audio travels
 
@@ -24,7 +25,6 @@ listeners (`RADIO_ROOM_MAX_PARTICIPANTS`).
   `claimed_by_oxy_user_id` (the real owner once an admin records the claim).
   `enabled` needs `terms_checked_at` and no admin disable, in the database too
   (`radio_stations_enabled_needs_terms_check`).
-- `radio_removal_requests` — "Retirar" requests, read by the admin queue.
 - `rooms.radio_station_id`, `rooms.category`, `rooms.language` — a room carries its
   station, what it is about and the language spoken. The public room shows
   `radio: { id, stationName, officialSiteUrl }` and never the stream URL.
@@ -33,9 +33,8 @@ listeners (`RADIO_ROOM_MAX_PARTICIPANTS`).
 
 | Who | What |
 | --- | --- |
-| Anyone (signed in or not) | `POST /:id/removal-requests` `{ reason, contact? }`: queues a request. It never takes anything down by itself. |
 | The claimed owner | `PATCH /:id/owner` `{ enabled }`, `DELETE /:id/owner`, `GET /mine`. Cannot enable a station an admin disabled. |
-| `compliance.review` holders | `POST/GET /admin/stations`, `PATCH /admin/stations/:id`, `POST /admin/stations/:id/enable`, `/disable` (instant, and the owner cannot undo it), `DELETE /admin/stations/:id`, `GET /admin/removal-requests`, `POST /admin/removal-requests/:id/resolve` `{ resolution: "disabled" \| "dismissed" }`. |
+| `compliance.review` holders | `POST/GET /admin/stations`, `PATCH /admin/stations/:id`, `POST /admin/stations/:id/enable`, `/disable` (instant, and the owner cannot undo it), `DELETE /admin/stations/:id`. |
 
 Attaching a station leaves it **off**. Nothing attaches or enables a station by
 itself: there is no seed, migration or default.

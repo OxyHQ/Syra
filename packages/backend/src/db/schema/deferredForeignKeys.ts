@@ -75,15 +75,6 @@ export const ID_COLUMNS_WITHOUT_FOREIGN_KEY: readonly { column: string; reason: 
     reason: 'The admin Oxy account that attached the station (audit trail).',
   },
   {
-    column: 'radio_removal_requests.requester_oxy_user_id',
-    reason:
-      'The signed-in Oxy account that asked for a radio room to come down; null when anonymous.',
-  },
-  {
-    column: 'radio_removal_requests.resolved_by_oxy_user_id',
-    reason: 'The admin Oxy account that resolved the request (audit trail).',
-  },
-  {
     column: 'episode_generations.requested_by_oxy_user_id',
     reason: 'The Oxy account that asked for a generated episode; its caps count by it.',
   },

@@ -8,10 +8,9 @@
   `sort` filters. `ROOM_CATEGORIES` and `RoomCategory` are exported.
 - A room that is an official radio broadcast carries `radio` (`{ id, stationName,
   officialSiteUrl }`; never the stream URL). `LiveRoomSheet` shows `RadioNotice` for it:
-  who the broadcast is from and that it is played from its website, a link to the
-  official site, and "Retirar" (`roomsService.requestRadioRemoval`), which queues a
-  removal request for the admins. Strings are `agora.radio.*`, `agora.category.*` and
-  `agora.language.*`; a host with a translator injects `t`, others get the English copy.
+  who the broadcast is from, that it is played from its website, and a link to the
+  official site. Strings are `agora.radio.*`, `agora.category.*` and `agora.language.*`;
+  a host with a translator injects `t`, others get the English copy.
 
 ## 0.27.2
 

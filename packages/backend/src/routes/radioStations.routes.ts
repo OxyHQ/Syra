@@ -3,18 +3,12 @@ import { isLiveEntityId } from '@oxy.so/db';
 import { getPrimaryLanguage } from '@oxy.so/core';
 import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
 import {
-  countOpenRemovalRequests,
   deleteRadioStation,
   findRadioStationById,
   findRadioStationsClaimedBy,
-  findRemovalRequestById,
   insertRadioStation,
-  insertRemovalRequest,
   listRadioStations,
-  listRemovalRequests,
-  resolveRemovalRequest,
   toAdminRadioStation,
-  toPublicRemovalRequest,
   updateRadioStation,
   type RadioStationRow,
   type UpdateRadioStationInput,
@@ -33,36 +27,25 @@ import { getParam } from '../utils/reqParams';
 
 /**
  * Radio stations: the admin attaches an official station's stream to a profile,
- * the station's claimed owner may switch it off or remove it, and anyone may ask
- * for it to come down ("Retirar").
+ * and the station's claimed owner may switch it off or remove it.
  *
  * Who may do what:
- *  - attach, edit, enable, disable, remove, read the queue: `compliance.review`
+ *  - attach, edit, enable, disable, remove: `compliance.review`
  *    holders only (`/admin/...`). An admin's disable is instant and sticks: the
  *    owner cannot switch the station back on, only an admin can;
  *  - switch on/off or remove a station attached to their profile: the Oxy account
  *    an admin recorded as its claimant (`/:id/owner`);
- *  - ask for removal: anyone, with or without an account. A request only reaches
- *    the admin queue; it never takes anything down by itself, so it cannot be used
- *    to silence a station.
  *
  * Nothing here turns a station on as a side effect: attaching leaves it off, and
  * turning it on needs `termsCheckedAt` (an admin's record that the station's terms
  * allow it).
  */
 
-/** Public: the only route anyone may call, with or without an account. */
-const router = Router();
-
 /** Mounted behind `oxy.middleware.auth()`: the owner's routes and the admin's. */
-export const authRouter = Router();
+const authRouter = Router();
 
 const STATION_NAME_MAX = 120;
 const URL_MAX = 2048;
-const REASON_MAX = 1000;
-const CONTACT_MAX = 200;
-/** Requests one station may hold open at once; past it a new one is refused. */
-const MAX_OPEN_REQUESTS_PER_STATION = 50;
 const ADMIN_LIST_LIMIT = 200;
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -168,49 +151,6 @@ async function removeStation(station: RadioStationRow): Promise<void> {
   await stopRadioRooms(station.id);
   await deleteRadioStation(station.id);
 }
-
-// ── Anyone: "Retirar" ─────────────────────────────────────────────────────
-
-/**
- * Ask for a radio room to come down
- * POST /api/radio-stations/:id/removal-requests
- * Body: { reason: string, contact?: string }
- *
- * Open to everyone, the station included; `contact` is how an admin can answer
- * someone without an account. The global rate limiter fronts it like every
- * public route, and a station holds at most {@link MAX_OPEN_REQUESTS_PER_STATION}
- * open requests.
- */
-router.post('/:id/removal-requests', async (req: AuthRequest, res: Response) => {
-  try {
-    const station = await loadStation(req, res);
-    if (!station) return;
-
-    const reason = parseText(req.body?.reason, 'reason', REASON_MAX);
-    if (!reason.ok) return res.status(400).json({ message: reason.message });
-    let contact: string | undefined;
-    if (req.body?.contact !== undefined && req.body.contact !== '') {
-      const parsed = parseText(req.body.contact, 'contact', CONTACT_MAX);
-      if (!parsed.ok) return res.status(400).json({ message: parsed.message });
-      contact = parsed.value;
-    }
-
-    if ((await countOpenRemovalRequests(station.id)) >= MAX_OPEN_REQUESTS_PER_STATION) {
-      return res.status(429).json({ message: 'This station already has many open requests' });
-    }
-
-    const request = await insertRemovalRequest({
-      stationId: station.id,
-      requesterOxyUserId: req.user?.id ?? null,
-      contact: contact ?? null,
-      reason: reason.value,
-    });
-    logger.info('Radio removal requested', { stationId: station.id, requestId: request.id });
-    res.status(201).json({ message: 'Request received', id: request.id });
-  } catch (error) {
-    fail(res, req, 'Error sending the removal request', error);
-  }
-});
 
 // ── The claimed owner ─────────────────────────────────────────────────────
 
@@ -501,55 +441,4 @@ authRouter.delete(
   },
 );
 
-/** Admin: the open removal requests, oldest first. */
-authRouter.get(
-  '/admin/removal-requests',
-  requireComplianceReviewer,
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const requests = await listRemovalRequests('open', ADMIN_LIST_LIMIT);
-      res.json({ requests: requests.map(toPublicRemovalRequest) });
-    } catch (error) {
-      fail(res, req, 'Error reading removal requests', error);
-    }
-  },
-);
-
-/**
- * Admin: answer a request
- * POST /api/radio-stations/admin/removal-requests/:id/resolve
- * Body: { resolution: 'disabled' | 'dismissed' }
- * `disabled` also takes the station off air the way an admin disable does.
- */
-authRouter.post(
-  '/admin/removal-requests/:id/resolve',
-  requireComplianceReviewer,
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const resolution = req.body?.resolution;
-      if (resolution !== 'disabled' && resolution !== 'dismissed') {
-        return res.status(400).json({ message: 'resolution must be "disabled" or "dismissed"' });
-      }
-      const id = getParam(req, 'id');
-      const request = isLiveEntityId(id) ? await findRemovalRequestById(id) : undefined;
-      if (!request) return res.status(404).json({ message: 'Request not found' });
-
-      const resolved = await resolveRemovalRequest(
-        request.id,
-        resolution,
-        complianceReviewerId(req),
-      );
-      if (!resolved) return res.status(409).json({ message: 'Request was already resolved' });
-
-      if (resolution === 'disabled') {
-        const station = await findRadioStationById(request.stationId);
-        if (station) await disableStation(station, true);
-      }
-      res.json({ request: toPublicRemovalRequest(resolved) });
-    } catch (error) {
-      fail(res, req, 'Error resolving the removal request', error);
-    }
-  },
-);
-
-export default router;
+export default authRouter;

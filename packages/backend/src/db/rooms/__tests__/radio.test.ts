@@ -1,12 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { clearDb, connectDb, disconnectDb } from '../../../test/postgres';
-import {
-  insertRadioStation,
-  insertRemovalRequest,
-  listRemovalRequests,
-  resolveRemovalRequest,
-  updateRadioStation,
-} from '../radio';
+import { insertRadioStation, updateRadioStation } from '../radio';
 import {
   createRoom,
   findLatestCategoryForHost,
@@ -64,23 +58,6 @@ describe('radio stations', () => {
     await expect(
       updateRadioStation(created.id, { category: 'podcasts' as never }),
     ).rejects.toThrow();
-  });
-});
-
-describe('removal requests', () => {
-  it('queue oldest first, and are resolved once', async () => {
-    const created = await insertRadioStation(station);
-    if (!created) throw new Error('no station');
-    const one = await insertRemovalRequest({ stationId: created.id, reason: 'first' });
-    await insertRemovalRequest({ stationId: created.id, reason: 'second', contact: 'a@b.c' });
-
-    expect((await listRemovalRequests('open', 10)).map((r) => r.reason)).toEqual([
-      'first',
-      'second',
-    ]);
-    expect((await resolveRemovalRequest(one.id, 'dismissed', 'admin-1'))?.status).toBe('dismissed');
-    expect(await resolveRemovalRequest(one.id, 'disabled', 'admin-2')).toBeUndefined();
-    expect((await listRemovalRequests('open', 10)).map((r) => r.reason)).toEqual(['second']);
   });
 });
 

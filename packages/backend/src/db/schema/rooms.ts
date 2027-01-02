@@ -241,9 +241,6 @@ export const ROOM_CATEGORIES = [
 /** A primary language subtag (`es`, `en`, `fil`): what `rooms.language` may hold. */
 export const LANGUAGE_CODE_PATTERN = '^[a-z]{2,3}$';
 
-/** What a request to take a radio room down names as the reason it was resolved. */
-export const RADIO_REMOVAL_STATUSES = ['open', 'disabled', 'dismissed'] as const;
-
 /** `models/Room.ts` `SpeakerPermission`. */
 export const ROOM_SPEAKER_PERMISSIONS = ['everyone', 'followers', 'invited'] as const;
 
@@ -284,11 +281,9 @@ const ROOM_TOPIC_MAX_LENGTH = 100;
 const ROOM_STREAM_TITLE_MAX_LENGTH = 200;
 const ROOM_STREAM_DESCRIPTION_MAX_LENGTH = 500;
 
-/** Bounds of a radio station's config and of a request to take it down. */
+/** Bounds of a radio station's config. */
 const RADIO_STATION_NAME_MAX_LENGTH = 120;
 const RADIO_URL_MAX_LENGTH = 2048;
-const RADIO_REMOVAL_REASON_MAX_LENGTH = 1000;
-const RADIO_REMOVAL_CONTACT_MAX_LENGTH = 200;
 
 /** `models/Series.ts:93-110,144-154`. */
 const SERIES_TITLE_MAX_LENGTH = 200;
@@ -590,54 +585,6 @@ export const radioStations = pgTable(
     index('radio_stations_claimed_by_idx')
       .on(t.claimedByOxyUserId)
       .where(sql`${t.claimedByOxyUserId} is not null`),
-  ],
-);
-
-/**
- * `radio_removal_requests` — "Retirar": anyone, the station included, asks for a
- * radio room to come down. The admin queue reads the open ones; no request
- * disables anything by itself, so it cannot be used to silence a station.
- */
-export const radioRemovalRequests = pgTable(
-  'radio_removal_requests',
-  {
-    id: generatedId(),
-    stationId: text()
-      .notNull()
-      .references(() => radioStations.id, { onDelete: 'cascade' }),
-    /** The signed-in requester's Oxy account id; null for someone without an account. */
-    requesterOxyUserId: text(),
-    /** How an admin can answer someone without an account (an email or a URL). */
-    contact: text(),
-    reason: text().notNull(),
-    status: text({ enum: RADIO_REMOVAL_STATUSES }).notNull().default('open'),
-    /** An Oxy account id — no foreign key. The admin who resolved it. */
-    resolvedByOxyUserId: text(),
-    resolvedAt: timestamptz(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    check(
-      'radio_removal_requests_status_check',
-      sql`${t.status} in (${sql.raw(inList(RADIO_REMOVAL_STATUSES))})`,
-    ),
-    check(
-      'radio_removal_requests_reason_length_check',
-      sql`char_length(${t.reason}) between 1 and ${sql.raw(String(RADIO_REMOVAL_REASON_MAX_LENGTH))}`,
-    ),
-    check(
-      'radio_removal_requests_contact_length_check',
-      sql`${t.contact} is null or char_length(${t.contact}) <= ${sql.raw(String(RADIO_REMOVAL_CONTACT_MAX_LENGTH))}`,
-    ),
-    // The admin queue: open requests, oldest first. Also the `station_id` FK's support index.
-    index('radio_removal_requests_station_status_created_at_idx').on(
-      t.stationId,
-      t.status,
-      t.createdAt,
-    ),
-    index('radio_removal_requests_open_created_at_idx')
-      .on(t.createdAt)
-      .where(sql`${t.status} = 'open'`),
   ],
 );
 

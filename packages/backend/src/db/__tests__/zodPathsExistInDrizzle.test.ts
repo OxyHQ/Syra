@@ -196,7 +196,6 @@ const TABLES_WITHOUT_DTO: Record<string, string> = {
   roomMediaQueueItems: 'rooms vertical — hand-built DTO in db/rooms/serialize.ts',
   roomUserPreferences: 'rooms vertical — hand-built DTO in db/rooms/serialize.ts',
   radioStations: 'rooms vertical — hand-built DTO in db/rooms/radio.ts',
-  radioRemovalRequests: 'rooms vertical — hand-built DTO in db/rooms/radio.ts',
   playbackStates: 'rooms/connect vertical — hand-built DTO',
 };
 

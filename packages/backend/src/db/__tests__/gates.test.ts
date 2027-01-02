@@ -2397,7 +2397,6 @@ describe('rooms and live schema (Task 6)', () => {
     'recordings',
     'room_user_preferences',
     'radio_stations',
-    'radio_removal_requests',
   ];
 
   /**

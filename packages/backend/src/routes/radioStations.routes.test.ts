@@ -1,9 +1,8 @@
 /**
  * Radio rooms end to end: an admin attaches a station to a profile, it is enabled
  * (only once its terms were checked), its Live Room plays the station's stream
- * through the existing LiveKit URL ingress, and the three ways down — the
- * claimed owner's switch, an admin's instant disable and a "Retirar" request that
- * an admin answers — each leave no live room behind.
+ * through the existing LiveKit URL ingress, and the ways down — the
+ * claimed owner's switch and an admin's instant disable — each leave no live room behind.
  *
  * LiveKit and the upstream probe are the two boundaries faked, each only while
  * this file runs (the suite shares one process, and other files use the real
@@ -35,7 +34,7 @@ import * as realLiveKit from '../utils/livekit';
 import * as realUpstream from '../utils/safeUpstreamFetch';
 import { closeIO, initializeIO } from '../utils/socket';
 import { handleRadioIngressEnded } from '../services/radioStations/radioRooms';
-import radioStationsPublic, { authRouter as radioStationsAuth } from './radioStations.routes';
+import radioStationsRoutes from './radioStations.routes';
 import roomsRoutes from './rooms.routes';
 
 // ── The boundaries ────────────────────────────────────────────────────────────
@@ -125,11 +124,10 @@ beforeAll(async () => {
     }
     next();
   };
-  app.use('/api/radio-stations', signIn, radioStationsPublic);
   app.use('/api/rooms', signIn, roomsRoutes);
   const gate: express.RequestHandler = (req, res, next) =>
     (req as AuthRequest).user ? next() : void res.status(401).json({ message: 'Unauthorized' });
-  app.use('/api/radio-stations', signIn, gate, radioStationsAuth);
+  app.use('/api/radio-stations', signIn, gate, radioStationsRoutes);
 
   server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, () => resolve(listening));
@@ -407,76 +405,6 @@ describe('the ways down', () => {
     expect(res.status).toBe(200);
     expect(await findRadioStationById(station.id)).toBeUndefined();
     expect(await liveRoomOf(station.id)).toBeUndefined();
-  });
-
-  it('takes "Retirar" from anyone, shows it to admins only, and a disabling answer ends the room', async () => {
-    const station = await attach();
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-
-    const anonymous = await call(
-      undefined,
-      'POST',
-      `/radio-stations/${station.id}/removal-requests`,
-      {
-        reason: 'We are the station and we do not authorise this',
-        contact: 'legal@example.org',
-      },
-    );
-    expect(anonymous.status).toBe(201);
-    const signedIn = await call(
-      STRANGER,
-      'POST',
-      `/radio-stations/${station.id}/removal-requests`,
-      {
-        reason: 'Not theirs',
-      },
-    );
-    expect(signedIn.status).toBe(201);
-    const empty = await call(STRANGER, 'POST', `/radio-stations/${station.id}/removal-requests`, {
-      reason: '  ',
-    });
-    expect(empty.status).toBe(400);
-    // A request alone takes nothing down.
-    expect(await liveRoomOf(station.id)).toBeDefined();
-
-    expect((await call(STRANGER, 'GET', '/radio-stations/admin/removal-requests')).status).toBe(
-      403,
-    );
-    const queue = (await (
-      await call(ADMIN, 'GET', '/radio-stations/admin/removal-requests')
-    ).json()) as {
-      requests: Array<{ id: string; contact: string | null; requesterOxyUserId: string | null }>;
-    };
-    expect(queue.requests).toHaveLength(2);
-    expect(queue.requests[0]).toMatchObject({
-      contact: 'legal@example.org',
-      requesterOxyUserId: null,
-    });
-
-    const resolved = await call(
-      ADMIN,
-      'POST',
-      `/radio-stations/admin/removal-requests/${queue.requests[0]?.id}/resolve`,
-      { resolution: 'disabled' },
-    );
-    expect(resolved.status).toBe(200);
-    expect(await liveRoomOf(station.id)).toBeUndefined();
-    expect((await findRadioStationById(station.id))?.adminDisabledAt).not.toBeNull();
-
-    const twice = await call(
-      ADMIN,
-      'POST',
-      `/radio-stations/admin/removal-requests/${queue.requests[0]?.id}/resolve`,
-      { resolution: 'dismissed' },
-    );
-    expect(twice.status).toBe(409);
-  });
-
-  it('404s a request for a station that does not exist', async () => {
-    const res = await call(undefined, 'POST', '/radio-stations/not-a-station/removal-requests', {
-      reason: 'x',
-    });
-    expect(res.status).toBe(404);
   });
 });
 

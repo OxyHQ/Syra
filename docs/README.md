@@ -23,7 +23,7 @@ Documentation for the Syra music streaming platform.
 
 ### Live rooms
 
-- **[Radio rooms](./radio-rooms.md)** — an official station's stream in a Live Room: how the audio travels, the admin, owner and "Retirar" flows, and category/language on rooms.
+- **[Radio rooms](./radio-rooms.md)** — an official station's stream in a Live Room: how the audio travels, the admin and owner flows, and category/language on rooms.
 
 ### Runbooks
 

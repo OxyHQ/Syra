@@ -22,11 +22,6 @@ mock.module('react-native', () => ({
   Linking: { openURL: (url: string) => openURL(url) },
 }));
 
-const toast = Object.assign(
-  mock((_m: string) => {}),
-  { success: mock((_m: string) => {}), error: mock((_m: string) => {}) },
-);
-const requestRadioRemoval = mock(async (_id: string, _reason: string) => true);
 const theme = {
   colors: {
     text: '#111',
@@ -41,12 +36,7 @@ const theme = {
 };
 let translate: ((key: string, options?: Record<string, string | number>) => string) | undefined;
 mock.module('../context/LiveConfigContext', () => ({
-  useLiveConfig: () => ({
-    useTheme: () => theme,
-    roomsService: { requestRadioRemoval },
-    toast,
-    t: translate,
-  }),
+  useLiveConfig: () => ({ useTheme: () => theme, t: translate }),
 }));
 
 const { act, create } = await import('react-test-renderer');
@@ -77,25 +67,17 @@ async function render() {
   await act(async () => {
     renderer = create(<RadioNotice radio={radio} />);
   });
-  const button = (label: string) =>
-    renderer.root.find(
-      (n) =>
-        typeof n.type !== 'string' &&
-        typeof n.props.onPress === 'function' &&
-        textOf(n).includes(label),
-    );
-  return { renderer, button };
+  return renderer;
 }
 
 beforeEach(() => {
   translate = undefined;
-  for (const m of [openURL, requestRadioRemoval, toast.success, toast.error]) m.mockClear();
-  requestRadioRemoval.mockImplementation(async () => true);
+  openURL.mockClear();
 });
 
 describe('RadioNotice', () => {
   test('says whose broadcast it is and that it is played from the station website', async () => {
-    const { renderer } = await render();
+    const renderer = await render();
     expect(textOf(renderer.root)).toContain(
       'Official broadcast from Radio Ejemplo, played from its website',
     );
@@ -106,46 +88,18 @@ describe('RadioNotice', () => {
       key === 'agora.radio.label'
         ? `Emisión oficial de ${options?.station}, reproducida desde su web`
         : key;
-    const { renderer } = await render();
+    const renderer = await render();
     expect(textOf(renderer.root)).toContain(
       'Emisión oficial de Radio Ejemplo, reproducida desde su web',
     );
   });
 
   test("links to the station's official site", async () => {
-    const { button } = await render();
-    const link = button('Official site');
-    expect(link.props.accessibilityRole).toBe('link');
+    const renderer = await render();
+    const link = renderer.root.find(
+      (n) => typeof n.type !== 'string' && n.props.accessibilityRole === 'link',
+    );
     await act(async () => link.props.onPress());
     expect(openURL).toHaveBeenCalledWith('https://radio.example.org');
-  });
-
-  test('sends a removal request with the reason, and thanks the person', async () => {
-    const { renderer, button } = await render();
-    await act(async () => button('Request removal').props.onPress());
-
-    const input = renderer.root.find((n) => typeof n.type !== 'string' && !!n.props.onChangeText);
-    expect(button('Send').props.disabled).toBe(true);
-    await act(async () => input.props.onChangeText('We are the station and do not authorise it'));
-    await act(async () => button('Send').props.onPress());
-
-    expect(requestRadioRemoval).toHaveBeenCalledWith(
-      'station-1',
-      'We are the station and do not authorise it',
-    );
-    expect(toast.success).toHaveBeenCalledTimes(1);
-  });
-
-  test('tells the person when the request could not be sent, and keeps the form', async () => {
-    requestRadioRemoval.mockImplementation(async () => false);
-    const { renderer, button } = await render();
-    await act(async () => button('Request removal').props.onPress());
-    const input = renderer.root.find((n) => typeof n.type !== 'string' && !!n.props.onChangeText);
-    await act(async () => input.props.onChangeText('reason'));
-    await act(async () => button('Send').props.onPress());
-
-    expect(toast.error).toHaveBeenCalledTimes(1);
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(button('Send')).toBeDefined();
   });
 });

@@ -1,6 +1,5 @@
 /**
- * `radio_stations` and `radio_removal_requests` — row access and response shapes
- * for radio rooms.
+ * `radio_stations` — row access and response shapes for radio rooms.
  *
  * A radio station is an admin-attached config that turns into a Live Room playing
  * the station's own stream through the existing LiveKit URL ingress
@@ -16,14 +15,12 @@
  * listed here.
  */
 
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { getDb, type DbOrTransaction } from '../postgres';
-import { radioRemovalRequests, radioStations, rooms } from '../schema/rooms';
+import { radioStations, rooms } from '../schema/rooms';
 import type { RoomCategory } from './types';
 
 export type RadioStationRow = typeof radioStations.$inferSelect;
-export type RadioRemovalRequestRow = typeof radioRemovalRequests.$inferSelect;
-export type RadioRemovalStatus = RadioRemovalRequestRow['status'];
 
 // ── Response shapes ───────────────────────────────────────────────────────
 
@@ -71,33 +68,6 @@ export function toAdminRadioStation(station: RadioStationRow): AdminRadioStation
     lastErrorAt: station.lastErrorAt,
     createdAt: station.createdAt,
     updatedAt: station.updatedAt,
-  };
-}
-
-/** A removal request, as the admin queue reads it. */
-export interface PublicRemovalRequest {
-  id: string;
-  stationId: string;
-  requesterOxyUserId: string | null;
-  contact: string | null;
-  reason: string;
-  status: RadioRemovalStatus;
-  resolvedByOxyUserId: string | null;
-  resolvedAt: Date | null;
-  createdAt: Date;
-}
-
-export function toPublicRemovalRequest(request: RadioRemovalRequestRow): PublicRemovalRequest {
-  return {
-    id: request.id,
-    stationId: request.stationId,
-    requesterOxyUserId: request.requesterOxyUserId,
-    contact: request.contact,
-    reason: request.reason,
-    status: request.status,
-    resolvedByOxyUserId: request.resolvedByOxyUserId,
-    resolvedAt: request.resolvedAt,
-    createdAt: request.createdAt,
   };
 }
 
@@ -239,83 +209,4 @@ export async function findLiveRoomIdsForStation(
     .from(rooms)
     .where(and(eq(rooms.radioStationId, stationId), eq(rooms.status, 'live')));
   return found.map((room) => room.id);
-}
-
-// ── Removal requests ──────────────────────────────────────────────────────
-
-export interface InsertRemovalRequestInput {
-  readonly stationId: string;
-  readonly requesterOxyUserId?: string | null;
-  readonly contact?: string | null;
-  readonly reason: string;
-}
-
-export async function insertRemovalRequest(
-  input: InsertRemovalRequestInput,
-  db: DbOrTransaction = getDb(),
-): Promise<RadioRemovalRequestRow> {
-  const [request] = await db
-    .insert(radioRemovalRequests)
-    .values({
-      stationId: input.stationId,
-      requesterOxyUserId: input.requesterOxyUserId ?? null,
-      contact: input.contact ?? null,
-      reason: input.reason,
-    })
-    .returning();
-  return request;
-}
-
-/** How many open requests one station already holds — the route caps a flood with it. */
-export async function countOpenRemovalRequests(
-  stationId: string,
-  db: DbOrTransaction = getDb(),
-): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(radioRemovalRequests)
-    .where(
-      and(eq(radioRemovalRequests.stationId, stationId), eq(radioRemovalRequests.status, 'open')),
-    );
-  return row?.count ?? 0;
-}
-
-export async function listRemovalRequests(
-  status: RadioRemovalStatus,
-  limit: number,
-  db: DbOrTransaction = getDb(),
-): Promise<RadioRemovalRequestRow[]> {
-  return db
-    .select()
-    .from(radioRemovalRequests)
-    .where(eq(radioRemovalRequests.status, status))
-    .orderBy(asc(radioRemovalRequests.createdAt))
-    .limit(limit);
-}
-
-export async function findRemovalRequestById(
-  id: string,
-  db: DbOrTransaction = getDb(),
-): Promise<RadioRemovalRequestRow | undefined> {
-  const [request] = await db
-    .select()
-    .from(radioRemovalRequests)
-    .where(eq(radioRemovalRequests.id, id))
-    .limit(1);
-  return request;
-}
-
-/** Resolves an OPEN request; `undefined` when it is gone or was already resolved. */
-export async function resolveRemovalRequest(
-  id: string,
-  status: Exclude<RadioRemovalStatus, 'open'>,
-  resolvedByOxyUserId: string,
-  db: DbOrTransaction = getDb(),
-): Promise<RadioRemovalRequestRow | undefined> {
-  const [request] = await db
-    .update(radioRemovalRequests)
-    .set({ status, resolvedByOxyUserId, resolvedAt: new Date() })
-    .where(and(eq(radioRemovalRequests.id, id), eq(radioRemovalRequests.status, 'open')))
-    .returning();
-  return request;
 }

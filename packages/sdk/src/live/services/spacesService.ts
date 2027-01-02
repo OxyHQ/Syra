@@ -488,23 +488,6 @@ export function createRoomsService(httpClient: HttpClient) {
       }
     },
 
-    /**
-     * "Retirar": ask the admins to take a radio room down. Open to anyone who
-     * can see the room; it only queues the request.
-     */
-    async requestRadioRemoval(radioId: string, reason: string): Promise<boolean> {
-      if (!radioId || !reason.trim()) return false;
-      try {
-        await httpClient.post(`/radio-stations/${radioId}/removal-requests`, {
-          reason: reason.trim(),
-        });
-        return true;
-      } catch (error) {
-        console.warn('Failed to request radio removal', error);
-        return false;
-      }
-    },
-
     async deleteRoom(id: string): Promise<boolean> {
       if (!id) return false;
       try {
