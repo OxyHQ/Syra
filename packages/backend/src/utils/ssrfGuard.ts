@@ -22,6 +22,19 @@ export const MAX_URL_LENGTH = 2048;
 /** The only network ports the proxy is allowed to reach upstream. */
 export const ALLOWED_PORTS: ReadonlySet<number> = new Set([80, 443]);
 
+/**
+ * How far the port allowlist reaches. `standard` is 80 and 443 and is what every
+ * caller gets. `stream` also admits an unprivileged port (1024 and up), for the
+ * URL of a radio station an operator vetted: Icecast and Shoutcast serve on 8000,
+ * 8088, 8443 and the like. The address checks below do not relax at all, so a
+ * station can still not point at anything private; a privileged port other than
+ * 80 and 443 (SSH, SMTP, databases below 1024) stays refused.
+ */
+export type PortPolicy = 'standard' | 'stream';
+
+/** The lowest port `stream` adds to {@link ALLOWED_PORTS}. */
+export const MIN_STREAM_PORT = 1024;
+
 /** Protocols the proxy is allowed to fetch. */
 export const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
 
@@ -239,7 +252,10 @@ export function isBlockedIp(rawIp: string): boolean {
  * (an attacker controlling a multi-record DNS response cannot smuggle one
  * internal IP past the check).
  */
-export async function assertSafePublicUrl(rawUrl: string): Promise<SsrfCheckResult> {
+export async function assertSafePublicUrl(
+  rawUrl: string,
+  portPolicy: PortPolicy = 'standard',
+): Promise<SsrfCheckResult> {
   if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
     return { ok: false, reason: 'missing url' };
   }
@@ -275,7 +291,10 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<SsrfCheckResu
   // default (80/443), which is allowed.
   if (parsed.port !== '') {
     const port = Number(parsed.port);
-    if (!Number.isInteger(port) || !ALLOWED_PORTS.has(port)) {
+    const allowed =
+      ALLOWED_PORTS.has(port) ||
+      (portPolicy === 'stream' && port >= MIN_STREAM_PORT && port <= 65535);
+    if (!Number.isInteger(port) || !allowed) {
       return { ok: false, reason: `disallowed port ${parsed.port}` };
     }
   }

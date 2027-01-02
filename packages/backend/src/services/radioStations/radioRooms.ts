@@ -94,7 +94,7 @@ export async function stopRadioRooms(stationId: string): Promise<void> {
  * start the ingress on it. A failure leaves no live room behind.
  */
 export async function startRadioRoom(station: RadioStationRow): Promise<StartRadioOutcome> {
-  const validation = await validatePlayableAudioUrl(station.streamUrl);
+  const validation = await validatePlayableAudioUrl(station.streamUrl, 'stream');
   if (!validation.ok) {
     await updateRadioStation(station.id, { lastErrorAt: new Date() });
     return {

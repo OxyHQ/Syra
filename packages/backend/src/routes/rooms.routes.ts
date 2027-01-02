@@ -92,6 +92,7 @@ import {
   contentTypeFamily,
   SsrfRejection,
 } from '../utils/safeUpstreamFetch';
+import type { PortPolicy } from '../utils/ssrfGuard';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const uploadMiddleware = multer({
@@ -462,7 +463,10 @@ export type AudioUrlValidation = { ok: true } | { ok: false; status: 400 | 502; 
  *    is invalid for our purposes);
  *  - unreachable / timeout / upstream 5xx → `502`.
  */
-export async function validatePlayableAudioUrl(url: string): Promise<AudioUrlValidation> {
+export async function validatePlayableAudioUrl(
+  url: string,
+  portPolicy: PortPolicy = 'standard',
+): Promise<AudioUrlValidation> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AUDIO_URL_VALIDATION_TIMEOUT_MS);
   try {
@@ -470,6 +474,7 @@ export async function validatePlayableAudioUrl(url: string): Promise<AudioUrlVal
       url,
       { range: 'bytes=0-1' },
       controller.signal,
+      portPolicy,
     );
     const status = response.statusCode ?? 0;
     const family = contentTypeFamily(response.headers);
