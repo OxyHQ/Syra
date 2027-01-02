@@ -21,6 +21,10 @@ Documentation for the Syra music streaming platform.
 - **[MCP server](./mcp.md)** — `https://api.syra.fm/mcp`: Syra's tools for any MCP client, signed in with Oxy.
 - **[AI routing](./ai-routing.md)** — how Syra reaches inference: Kaana's SDK over its Oxy workload.
 
+### Live rooms
+
+- **[Radio rooms](./radio-rooms.md)** — an official station's stream in a Live Room: how the audio travels, the admin, owner and "Retirar" flows, and category/language on rooms.
+
 ### Runbooks
 
 - **[User uploads deploy](./runbooks/user-uploads-deploy.md)** — ordered one-time production steps for the user-upload feature; the order is not interchangeable.
