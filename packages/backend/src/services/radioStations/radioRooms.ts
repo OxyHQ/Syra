@@ -1,30 +1,32 @@
 /**
  * The life of a radio room: one Live Room per station that is switched on, kept on
- * the air by the server itself, and played by the listener straight from the
- * station.
+ * the air by the server itself.
  *
  * A rebroadcast needs no person. The station row (profile, stream, label, licence,
  * category, language, `enabled`) is enough: {@link reconcileRadioStations} makes the
  * room exist, at boot and every minute, with nobody signed in as the profile and
  * nobody clicking "start". An admin's disable (`admin_disabled_at`) is the override.
  *
- * Nothing goes through Syra or LiveKit. The room carries the station's own stream
- * URL (`radio.streamUrl` on the public room) and the listener's app plays it from
- * the station: no proxy, no recording, no re-encoding, no caching and nothing
- * stripped from it, and no sign-in needed to listen. (LiveKit's URL ingress was
- * tried first and cannot take the Shoutcast/Icecast streams that announce
- * `icy-metaint`: it ends them with "unsupported mime type (application/x-icy)".)
- * What Syra does is decide whether the room is listed: a stream that answers as
- * audio keeps its room live; one that has not for {@link RADIO_OFFLINE_AFTER}
- * checks in a row ends it, so no dead station is listed as live, and it comes back
- * when the stream does.
+ * How the audio reaches a listener depends on the stream (`radioPlaybackMode`):
  *
- * Checks are spaced by a backoff that lives in the station row, so it survives
- * deploys and is shared by every API instance ({@link claimRadioStationRestart}).
+ *  - `direct` (an `https:` stream): the room only lists the station and carries its
+ *    URL; the listener's app plays it from the station. No proxy, recording,
+ *    re-encoding or caching, and no sign-in. The reconciler checks that the stream
+ *    still answers as audio and takes the room off the list after
+ *    {@link RADIO_OFFLINE_AFTER} failed checks in a row; it returns with the stream.
+ *  - `ingress` (an `http:`-only stream a browser could not play inline): LiveKit's
+ *    URL ingress pulls it into the room, as a host's "add a stream" does. LiveKit
+ *    cannot take a stream that announces ICY metadata (`icy-metaint`): it ends it
+ *    with "unsupported mime type (application/x-icy)". The ingress is restarted only
+ *    when LiveKit reports it is no longer taking audio in, with a backoff.
+ *
+ * Both backoffs live in the station row, so they survive deploys and are shared by
+ * every API instance ({@link claimRadioStationRestart}).
  */
 
 import type { RadioStationRow } from '../../db/rooms/radio';
 import {
+  radioPlaybackMode,
   claimRadioStationRestart,
   findLiveRoomIdsForStation,
   findRadioStationById,
@@ -45,9 +47,13 @@ import {
   RoomType,
   SpeakerPermission,
 } from '../../db/rooms/types';
-import { closeLiveSession, validatePlayableAudioUrl } from '../../routes/rooms.routes';
+import {
+  applyUrlIngressToRoom,
+  closeLiveSession,
+  validatePlayableAudioUrl,
+} from '../../routes/rooms.routes';
 import { describeErrorSafely } from '../../utils/error';
-import { deleteIngress } from '../../utils/livekit';
+import { deleteIngress, isIngressRunning } from '../../utils/livekit';
 import { logger } from '../../utils/logger';
 import { emitLiveRoomsUpdated } from '../../utils/socket';
 
@@ -134,29 +140,48 @@ export async function startRadioRoom(station: RadioStationRow): Promise<StartRad
   let room: RoomWithCredentials | undefined = existingId
     ? await findRoomById(existingId)
     : undefined;
-  if (room) {
-    await dropLegacyIngress(room);
-    return { ok: true, roomId: room.id };
+  const opened = room === undefined;
+  if (!room) {
+    room = await createRoom({
+      title: station.stationName,
+      host: station.profileOxyUserId,
+      type: RoomType.BROADCAST,
+      ownerType: OwnerType.PROFILE,
+      broadcastKind: BroadcastKind.USER,
+      status: RoomStatus.LIVE,
+      participants: [],
+      speakers: [station.profileOxyUserId],
+      maxParticipants: radioPlaybackMode(station.streamUrl) === 'direct' ? 10000 : 500,
+      tags: [],
+      speakerPermission: SpeakerPermission.INVITED,
+      recordingEnabled: false,
+      category: station.category,
+      language: station.language,
+      radioStationId: station.id,
+    });
   }
 
-  room = await createRoom({
-    title: station.stationName,
-    host: station.profileOxyUserId,
-    type: RoomType.BROADCAST,
-    ownerType: OwnerType.PROFILE,
-    broadcastKind: BroadcastKind.USER,
-    status: RoomStatus.LIVE,
-    participants: [],
-    speakers: [station.profileOxyUserId],
-    maxParticipants: 10000,
-    tags: [],
-    speakerPermission: SpeakerPermission.INVITED,
-    recordingEnabled: false,
-    category: station.category,
-    language: station.language,
-    radioStationId: station.id,
-  });
-  emitLiveRoomsUpdated('created');
+  if (radioPlaybackMode(station.streamUrl) === 'direct') {
+    await dropLegacyIngress(room);
+  } else {
+    const outcome = await applyUrlIngressToRoom(
+      room,
+      room.id,
+      { url: station.streamUrl, title: station.stationName },
+      [],
+    );
+    if (!outcome.ok) {
+      logger.warn('Radio stream could not be started', {
+        stationId: station.id,
+        error: describeErrorSafely(outcome.error),
+      });
+      await closeLiveSession(room, { status: RoomStatus.ENDED, endedAt: new Date() }, 'room_ended');
+      await updateRadioStation(station.id, { lastErrorAt: new Date() });
+      return { ok: false, status: 502, message: 'The station stream could not be started' };
+    }
+  }
+
+  if (opened) emitLiveRoomsUpdated('created');
   return { ok: true, roomId: room.id };
 }
 
@@ -193,6 +218,10 @@ export async function reconcileRadioStation(
 
   const [liveRoomId] = await findLiveRoomIdsForStation(station.id);
   const room = liveRoomId ? await findRoomById(liveRoomId) : undefined;
+
+  if (radioPlaybackMode(station.streamUrl) === 'ingress') {
+    return reconcileIngressStation(station, room, now);
+  }
   if (room?.activeIngressId) await dropLegacyIngress(room);
 
   const seen = lastSeenAnswering.get(station.id);
@@ -219,6 +248,48 @@ export async function reconcileRadioStation(
   });
   if (claimed.failureCount >= RADIO_OFFLINE_AFTER) await stopRadioRooms(station.id);
   return 'failed';
+}
+
+/**
+ * An `ingress` station: leave it alone while LiveKit reports the ingress taking
+ * audio in; otherwise (no room, no ingress, or one that ended) restart it on its
+ * claim, with a backoff that grows while it keeps failing. A LiveKit outage is not
+ * read as a dead stream.
+ */
+async function reconcileIngressStation(
+  station: RadioStationRow,
+  room: RoomWithCredentials | undefined,
+  now: Date,
+): Promise<ReconcileResult> {
+  if (room?.activeIngressId) {
+    try {
+      if (await isIngressRunning(room.activeIngressId)) {
+        await markRadioStationHealthy(station.id);
+        return 'healthy';
+      }
+    } catch (error) {
+      logger.warn('Could not ask LiveKit about a radio ingress', {
+        stationId: station.id,
+        error: describeErrorSafely(error),
+      });
+      return 'healthy';
+    }
+  }
+
+  const claimed = await claimRadioStationRestart(station.id, radioBackoffMs, now);
+  if (!claimed) return 'waiting';
+  const outcome = await startRadioRoom(claimed);
+  if (!outcome.ok) {
+    logger.warn('Radio station restart failed', {
+      stationId: station.id,
+      failureCount: claimed.failureCount,
+      nextAttemptInMs: radioBackoffMs(claimed.failureCount),
+      reason: outcome.message,
+    });
+    return 'failed';
+  }
+  logger.info('Radio station on air', { stationId: station.id, roomId: outcome.roomId });
+  return 'started';
 }
 
 /** One pass over every station that should be on air. A station's trouble never stops the others. */
@@ -284,8 +355,7 @@ export function stopRadioReconciler(): void {
 }
 
 /**
- * LiveKit ended a radio room's ingress: only a room from before radio played
- * directly has one. Returns whether the room belonged to a station, so the caller
+ * LiveKit ended a radio room's ingress (an `ingress` station's stream dropped). Returns whether the room belonged to a station, so the caller
  * knows the podcast queue logic must not run on it.
  */
 export async function handleRadioIngressEnded(room: RoomWithCredentials): Promise<boolean> {

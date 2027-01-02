@@ -260,7 +260,7 @@ describe('enabling a station', () => {
     });
     const wire = JSON.stringify(listed);
     // The station's own public stream is what the listener plays; the room's stream credentials stay out.
-    expect(listed.rooms[0]?.radio).toMatchObject({ streamUrl: STREAM });
+    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'direct', streamUrl: STREAM });
     expect(wire).not.toContain('activeStreamUrl');
     expect(wire).not.toContain('rtmpStreamKey');
 
@@ -327,6 +327,23 @@ describe('enabling a station', () => {
     const res = await call(STRANGER, 'POST', `/rooms/${room?.id}/token`);
     expect(res.status).toBe(400);
     expect(((await res.json()) as { code: string }).code).toBe('radio_room');
+  });
+
+  it('pulls an http-only station into the room through LiveKit, and its stream URL stays private', async () => {
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    expect(res.status).toBe(200);
+    const room = await liveRoomOf(station.id);
+    expect(radioFakes.ingressRequests).toEqual([
+      { roomId: room?.id ?? '', url: 'http://stream.example.org/live.mp3' },
+    ]);
+    const listed = (await (await call(STRANGER, 'GET', '/rooms?status=live')).json()) as {
+      rooms: Array<{ radio?: Record<string, unknown> }>;
+    };
+    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'ingress' });
+    expect(JSON.stringify(listed)).not.toContain('stream.example.org');
+    // A listener joins it on LiveKit as for any room: the token route does not refuse.
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).not.toBe(400);
   });
 
   it('cannot be edited while it is on the air', async () => {

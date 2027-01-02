@@ -244,6 +244,21 @@ export async function listRoomIngresses(roomId: string): Promise<IngressInfo[]> 
   }
 }
 
+// `IngressState_Status` values (@livekit/protocol; the SDK does not re-export the enum).
+const INGRESS_ENDPOINT_BUFFERING = 1;
+const INGRESS_ENDPOINT_PUBLISHING = 2;
+
+/**
+ * Whether LiveKit still has this ingress taking in audio (buffering or
+ * publishing). Throws when LiveKit cannot be asked, so a caller never reads an
+ * outage as a dead stream.
+ */
+export async function isIngressRunning(ingressId: string): Promise<boolean> {
+  const [ingress] = await getIngressClient().listIngress({ ingressId });
+  const status = ingress?.state?.status;
+  return status === INGRESS_ENDPOINT_BUFFERING || status === INGRESS_ENDPOINT_PUBLISHING;
+}
+
 /**
  * Delete an active ingress by its ID.
  */

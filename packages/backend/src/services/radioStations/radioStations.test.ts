@@ -13,6 +13,7 @@ import {
   findLiveRoomIdsForStation,
   findRadioStationById,
   insertRadioStation,
+  toPublicRadio,
   updateRadioStation,
   type RadioStationRow,
 } from '../../db/rooms/radio';
@@ -43,6 +44,8 @@ afterAll(async () => {
 });
 
 const STREAM = 'https://stream.example.org/live.mp3';
+/** An `http:`-only stream: a browser could not play it inline, so LiveKit pulls it. */
+const HTTP_STREAM = 'http://stream.example.org/live.mp3';
 
 async function station(
   fields: Partial<Parameters<typeof insertRadioStation>[0]> & { enabled?: boolean } = {},
@@ -192,6 +195,105 @@ describe('the reconciler', () => {
     });
     expect(await reconcileRadioStation(disabled ?? enabled)).toBe('off');
     expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([]);
+  });
+});
+
+describe('an http-only station, pulled in by LiveKit', () => {
+  it('starts one ingress, leaves a playing stream alone, restarts one that dropped and backs off', async () => {
+    const enabled = await station({ enabled: true, streamUrl: HTTP_STREAM });
+    const t0 = new Date('2027-01-02T10:00:00Z');
+    expect(await reconcileRadioStation(enabled, t0)).toBe('started');
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+    const [roomId] = await findLiveRoomIdsForStation(enabled.id);
+
+    // Playing: only looked at, however often.
+    expect(
+      await reconcileRadioStation(await refresh(enabled.id), new Date(t0.getTime() + 60_000)),
+    ).toBe('healthy');
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+
+    // It dropped on LiveKit's side: the same room gets a new ingress.
+    radioFakes.dropAll();
+    expect(
+      await reconcileRadioStation(await refresh(enabled.id), new Date(t0.getTime() + 120_000)),
+    ).toBe('started');
+    expect(radioFakes.ingressRequests).toHaveLength(2);
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([roomId ?? '']);
+
+    // Dropped again at once: the backoff holds the restart back.
+    radioFakes.dropAll();
+    expect(
+      await reconcileRadioStation(await refresh(enabled.id), new Date(t0.getTime() + 121_000)),
+    ).toBe('waiting');
+    expect(radioFakes.ingressRequests).toHaveLength(2);
+    const later = await refresh(enabled.id);
+    expect(later.failureCount).toBeGreaterThanOrEqual(1);
+    expect(await reconcileRadioStation(later, new Date((later.retryAt?.getTime() ?? 0) + 1))).toBe(
+      'started',
+    );
+    expect(radioFakes.ingressRequests).toHaveLength(3);
+  });
+
+  it('starts the backoff over once it is seen playing, and lets only one instance restart it', async () => {
+    const enabled = await station({ enabled: true, streamUrl: HTTP_STREAM });
+    const outcomes = await Promise.all([
+      reconcileRadioStation(enabled),
+      reconcileRadioStation(enabled),
+      reconcileRadioStation(enabled),
+    ]);
+    expect(outcomes.filter((outcome) => outcome === 'started')).toHaveLength(1);
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+    expect(await reconcileRadioStation(await refresh(enabled.id))).toBe('healthy');
+    expect(await refresh(enabled.id)).toMatchObject({ failureCount: 0, retryAt: null });
+  });
+
+  it('does not read a LiveKit outage as a dead stream', async () => {
+    const enabled = await station({ enabled: true, streamUrl: HTTP_STREAM });
+    await reconcileRadioStation(enabled);
+    radioFakes.livekitDown = true;
+    expect(await reconcileRadioStation(await refresh(enabled.id))).toBe('healthy');
+    expect(radioFakes.ingressRequests).toHaveLength(1);
+  });
+
+  it('lists no dead room when the stream will not start, and retries with a growing wait', async () => {
+    const enabled = await station({ enabled: true, streamUrl: HTTP_STREAM });
+    radioFakes.upstream = { statusCode: 503, contentType: 'audio/mpeg' };
+    const t0 = new Date('2027-01-02T10:00:00Z');
+    expect(await reconcileRadioStation(enabled, t0)).toBe('failed');
+    expect(await findLiveRoomIdsForStation(enabled.id)).toEqual([]);
+    expect(
+      await reconcileRadioStation(await refresh(enabled.id), new Date(t0.getTime() + 5_000)),
+    ).toBe('waiting');
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg' };
+    const first = await refresh(enabled.id);
+    expect(await reconcileRadioStation(first, new Date((first.retryAt?.getTime() ?? 0) + 1))).toBe(
+      'started',
+    );
+    expect(await findLiveRoomIdsForStation(enabled.id)).toHaveLength(1);
+  });
+
+  it('is not exposed as a stream URL, and an https station is', () => {
+    const https = toPublicRadio({
+      ...({} as RadioStationRow),
+      id: 'a',
+      stationName: 'A',
+      officialSiteUrl: 'https://a.example',
+      streamUrl: STREAM,
+      licenceName: null,
+      licenceUrl: null,
+    });
+    expect(https).toMatchObject({ playback: 'direct', streamUrl: STREAM });
+    const http = toPublicRadio({
+      ...({} as RadioStationRow),
+      id: 'b',
+      stationName: 'B',
+      officialSiteUrl: 'https://b.example',
+      streamUrl: HTTP_STREAM,
+      licenceName: null,
+      licenceUrl: null,
+    });
+    expect(http).toMatchObject({ playback: 'ingress' });
+    expect(http).not.toHaveProperty('streamUrl');
   });
 });
 

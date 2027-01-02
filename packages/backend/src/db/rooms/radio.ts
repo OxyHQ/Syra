@@ -24,17 +24,34 @@ export type RadioStationRow = typeof radioStations.$inferSelect;
 
 // ── Response shapes ───────────────────────────────────────────────────────
 
+/**
+ * How a station's audio reaches a listener.
+ *  - `direct`: the listener's app plays the station's own stream (an `https:` URL: a
+ *    browser refuses `http:` audio on an `https:` page). Nothing passes through
+ *    Syra or LiveKit, so it is not proxied, recorded, re-encoded or cached, and no
+ *    sign-in is needed.
+ *  - `ingress`: an `http:`-only stream LiveKit pulls into the room (its URL ingress;
+ *    a signed-in listener joins the room). It works for a stream that does not
+ *    announce ICY metadata (`icy-metaint`), which LiveKit cannot take.
+ */
+export type RadioPlayback = 'direct' | 'ingress';
+
+export function radioPlaybackMode(streamUrl: string): RadioPlayback {
+  return new URL(streamUrl).protocol === 'https:' ? 'direct' : 'ingress';
+}
+
 /** What a room says about the radio it broadcasts. */
 export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
+  playback: RadioPlayback;
   /**
-   * The station's own stream, played by the listener's app straight from the
-   * station (nothing is relayed through Syra or LiveKit). It is the URL the
-   * station itself publishes.
+   * For `direct` playback only: the station's own stream, played by the listener's
+   * app straight from the station (nothing is relayed through Syra or LiveKit). An
+   * `ingress` station's URL stays private, as a room's stream URL always was.
    */
-  streamUrl: string;
+  streamUrl?: string;
   /** The licence the station broadcasts under, when it asks to be credited. */
   licence?: { name: string; url: string };
 }
@@ -44,7 +61,8 @@ export function toPublicRadio(station: RadioStationRow): PublicRadio {
     id: station.id,
     stationName: station.stationName,
     officialSiteUrl: station.officialSiteUrl,
-    streamUrl: station.streamUrl,
+    playback: radioPlaybackMode(station.streamUrl),
+    ...(radioPlaybackMode(station.streamUrl) === 'direct' ? { streamUrl: station.streamUrl } : {}),
     ...(station.licenceName && station.licenceUrl
       ? { licence: { name: station.licenceName, url: station.licenceUrl } }
       : {}),
