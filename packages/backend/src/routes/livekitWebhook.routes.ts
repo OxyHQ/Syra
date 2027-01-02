@@ -3,6 +3,7 @@ import { WebhookReceiver } from 'livekit-server-sdk';
 import { findRoomByIngressId } from '../db/rooms/rooms';
 import { describeErrorSafely } from '../utils/error';
 import { logger } from '../utils/logger';
+import { handleRadioIngressEnded } from '../services/radioStations/radioRooms';
 import { advancePodcastQueueForRoom } from './rooms.routes';
 
 /**
@@ -89,6 +90,9 @@ router.post(
         // replaced/stopped, or belongs to no live room). Nothing to do.
         return res.status(200).json({ ok: true, ignored: 'no-matching-room' });
       }
+
+      // A radio room restarts its station's stream once, or ends; it has no queue.
+      if (await handleRadioIngressEnded(room)) return res.status(200).json({ ok: true });
 
       // Empty queue ⇒ this stops the stream + emits `room:stream:stopped`;
       // non-empty ⇒ starts the next episode. Identical policy to `/next`.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.28.0
+
+- Rooms carry a `category` and a `language`. `CreateRoomSheet` has a picker for each
+  (left empty, the backend takes both from the host's profile), `CreateRoomData` accepts
+  them, and `roomsService.getRooms` takes `category`, `language`, `preferLanguage` and
+  `sort` filters. `ROOM_CATEGORIES` and `RoomCategory` are exported.
+- A room that is an official radio broadcast carries `radio` (`{ id, stationName,
+  officialSiteUrl }`; never the stream URL). `LiveRoomSheet` shows `RadioNotice` for it:
+  who the broadcast is from and that it is played from its website, a link to the
+  official site, and "Retirar" (`roomsService.requestRadioRemoval`), which queues a
+  removal request for the admins. Strings are `agora.radio.*`, `agora.category.*` and
+  `agora.language.*`; a host with a translator injects `t`, others get the English copy.
+
 ## 0.27.2
 
 - Accept `@oxy.so/services` 18.x and retain support for React Services 13.x through 16.x.

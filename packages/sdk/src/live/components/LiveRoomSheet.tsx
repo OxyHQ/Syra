@@ -16,6 +16,7 @@ import { MiniRoomBar } from './MiniRoomBar';
 import { StreamConfigPanel } from './StreamConfigPanel';
 import { InsightsPanel } from './InsightsPanel';
 import { PanelHeader } from './PanelHeader';
+import { RadioNotice } from './RadioNotice';
 import { AnimatedSpeakerRing } from './AnimatedSpeakerRing';
 import { AnimatedPulse } from './AnimatedPulse';
 import { useRoomConnection } from '../hooks/useRoomConnection';
@@ -663,6 +664,8 @@ export function LiveRoomSheet({
           </Text>
         )}
       </View>
+
+      {room?.radio && <RadioNotice radio={room.radio} />}
 
       {micPermissionDenied && canSpeak && (
         <View style={[styles.micBanner, { backgroundColor: '#FFF3CD', borderColor: '#FFE69C' }]}>

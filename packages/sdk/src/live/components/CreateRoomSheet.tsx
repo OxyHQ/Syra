@@ -13,7 +13,8 @@ import MaterialCommunityIcons from '../icons/MaterialCommunityIcons';
 
 import { useLiveConfig } from '../context/LiveConfigContext';
 import { useLiveRoom } from '../context/LiveRoomContext';
-import type { Room, House } from '../types';
+import type { Room, House, RoomCategory } from '../types';
+import { ROOM_CATEGORIES } from '../validation';
 import { LIVE_COLOR, LIVE_TINT_COLOR } from '../colors';
 
 /**
@@ -44,6 +45,51 @@ const TOPICS = [
   'Culture',
   'Crypto',
   'AI',
+] as const;
+
+/**
+ * English source copy for the category and language pickers. Hosts with an i18n
+ * layer inject `t` (the Mention frontend carries these keys in every locale);
+ * hosts without one fall back here.
+ */
+const PICKER_STRINGS: Record<string, string> = {
+  'agora.category.label': 'Category',
+  'agora.language.label': 'Language',
+  'agora.language.hint': 'Left empty, the language and category come from your profile.',
+  'agora.category.news': 'News',
+  'agora.category.music': 'Music',
+  'agora.category.talk': 'Talk',
+  'agora.category.sports': 'Sports',
+  'agora.category.culture': 'Culture',
+  'agora.category.education': 'Education',
+  'agora.category.technology': 'Technology',
+  'agora.category.business': 'Business',
+  'agora.category.entertainment': 'Entertainment',
+  'agora.category.lifestyle': 'Lifestyle',
+  'agora.category.other': 'Other',
+};
+
+/**
+ * The languages a room can be tagged with, by their own name: a language is
+ * recognised in its own words, whatever the app is shown in. The codes are
+ * `rooms.language`'s primary subtags.
+ */
+const ROOM_LANGUAGES = [
+  { code: 'en', name: 'English' },
+  { code: 'es', name: 'Español' },
+  { code: 'fr', name: 'Français' },
+  { code: 'de', name: 'Deutsch' },
+  { code: 'it', name: 'Italiano' },
+  { code: 'pt', name: 'Português' },
+  { code: 'ca', name: 'Català' },
+  { code: 'ar', name: 'العربية' },
+  { code: 'hi', name: 'हिन्दी' },
+  { code: 'bn', name: 'বাংলা' },
+  { code: 'id', name: 'Bahasa Indonesia' },
+  { code: 'ja', name: '日本語' },
+  { code: 'zh', name: '中文' },
+  { code: 'ru', name: 'Русский' },
+  { code: 'tr', name: 'Türkçe' },
 ] as const;
 
 const ROOM_TYPES = [
@@ -119,9 +165,12 @@ export const CreateRoomSheet = forwardRef<CreateRoomSheetRef, CreateRoomSheetPro
     ref,
   ) => {
     const Scroll = ScrollViewComponent || ScrollView;
-    const { useTheme, roomsService, toast } = useLiveConfig();
+    const { useTheme, roomsService, toast, t } = useLiveConfig();
     const theme = useTheme();
     const { joinLiveRoom } = useLiveRoom();
+    const tr = (key: string): string => (t ? t(key) : (PICKER_STRINGS[key] ?? key));
+    const [category, setCategory] = useState<RoomCategory | null>(null);
+    const [language, setLanguage] = useState<string | null>(null);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [topic, setTopic] = useState('');
@@ -146,6 +195,9 @@ export const CreateRoomSheet = forwardRef<CreateRoomSheetRef, CreateRoomSheetPro
       title: title.trim(),
       description: description.trim() || undefined,
       topic: topic.trim() || undefined,
+      // Left unpicked, the backend takes both from the host's profile.
+      category: category ?? undefined,
+      language: language ?? undefined,
       speakerPermission: isBroadcast ? ('invited' as const) : speakerPermission,
       type: roomType,
       ownerType: selectedHouse ? ('house' as const) : ('profile' as const),
@@ -536,6 +588,90 @@ export const CreateRoomSheet = forwardRef<CreateRoomSheetRef, CreateRoomSheetPro
                 );
               }}
             />
+          </View>
+
+          <View style={styles.inputSection}>
+            <Text style={[styles.label, styles.sectionPadded, { color: theme.colors.text }]}>
+              {tr('agora.category.label')}
+            </Text>
+            <FlatList
+              accessibilityRole="radiogroup"
+              accessibilityLabel={tr('agora.category.label')}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={ROOM_CATEGORIES}
+              keyExtractor={(item) => item}
+              contentContainerStyle={styles.chipList}
+              renderItem={({ item }) => {
+                const selected = category === item;
+                const label = tr(`agora.category.${item}`);
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: selected
+                          ? theme.colors.primary
+                          : theme.colors.backgroundSecondary,
+                      },
+                    ]}
+                    onPress={() => setCategory(selected ? null : item)}
+                    testID={`create-room-category-${item}`}
+                    {...choiceProps(label, selected)}
+                  >
+                    <Text
+                      style={[styles.chipText, { color: selected ? '#FFFFFF' : theme.colors.text }]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+          </View>
+
+          <View style={styles.inputSection}>
+            <Text style={[styles.label, styles.sectionPadded, { color: theme.colors.text }]}>
+              {tr('agora.language.label')}
+            </Text>
+            <FlatList
+              accessibilityRole="radiogroup"
+              accessibilityLabel={tr('agora.language.label')}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={ROOM_LANGUAGES}
+              keyExtractor={(item) => item.code}
+              contentContainerStyle={styles.chipList}
+              renderItem={({ item }) => {
+                const selected = language === item.code;
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: selected
+                          ? theme.colors.primary
+                          : theme.colors.backgroundSecondary,
+                      },
+                    ]}
+                    onPress={() => setLanguage(selected ? null : item.code)}
+                    testID={`create-room-language-${item.code}`}
+                    {...choiceProps(item.name, selected)}
+                  >
+                    <Text
+                      style={[styles.chipText, { color: selected ? '#FFFFFF' : theme.colors.text }]}
+                    >
+                      {item.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+            <Text
+              style={[styles.charCount, styles.sectionPadded, { color: theme.colors.textTertiary }]}
+            >
+              {tr('agora.language.hint')}
+            </Text>
           </View>
 
           <View style={[styles.inputSection, styles.sectionPadded]}>

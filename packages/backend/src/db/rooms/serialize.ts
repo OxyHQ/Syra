@@ -20,6 +20,7 @@
 import type { HouseMemberRow, HouseRow } from './houses';
 import { isMember } from './houses';
 import type { RoomRow, RoomWithCredentials } from './rooms';
+import type { PublicRadio } from './radio';
 import { HouseRooms, type MediaQueueItem } from './types';
 import { spaceImageUrl } from '../../services/oxyFiles/spaceImages';
 
@@ -58,6 +59,8 @@ export const PUBLIC_ROOM_FIELDS = [
   'speakers',
   'maxParticipants',
   'topic',
+  'category',
+  'language',
   'tags',
   'archived',
   'seriesId',
@@ -80,6 +83,8 @@ export interface PublicRoom extends Partial<Record<PublicRoomField, unknown>> {
   id: string;
   stats: { peakListeners: number; totalJoined: number };
   podcastQueue?: MediaQueueItem[];
+  /** Present only on a radio broadcast: whose stream it is and where its own site is. */
+  radio?: PublicRadio;
 }
 
 /**
@@ -98,6 +103,7 @@ export interface PublicRoom extends Partial<Record<PublicRoomField, unknown>> {
 export function stripInternalStreamFields(
   room: RoomRow | RoomWithCredentials,
   queue?: readonly MediaQueueItem[],
+  radio?: PublicRadio,
 ): PublicRoom {
   const source = room as Partial<Record<PublicRoomField, unknown>>;
   const sanitized: Partial<Record<PublicRoomField, unknown>> = {};
@@ -124,6 +130,7 @@ export function stripInternalStreamFields(
     // Absent rather than `[]` when there is no queue — an empty array would be a
     // new value on the wire.
     ...(queue === undefined || queue.length === 0 ? {} : { podcastQueue: [...queue] }),
+    ...(radio === undefined ? {} : { radio }),
   };
 }
 

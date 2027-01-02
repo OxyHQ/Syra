@@ -34,6 +34,20 @@ type Open = { [key: string]: unknown };
 export const ROOM_OWNER_TYPES = ['profile', 'house', 'agora'] as const;
 export const ROOM_TYPES = ['talk', 'stage', 'broadcast'] as const;
 export const BROADCAST_KINDS = ['user', 'agora'] as const;
+/** What a room is about — the set the backend's `rooms.category` holds. */
+export const ROOM_CATEGORIES = [
+  'news',
+  'music',
+  'talk',
+  'sports',
+  'culture',
+  'education',
+  'technology',
+  'business',
+  'entertainment',
+  'lifestyle',
+  'other',
+] as const;
 export const ROOM_STATUSES = ['scheduled', 'live', 'ended'] as const;
 export const SPEAKER_PERMISSIONS = ['everyone', 'followers', 'invited'] as const;
 export const PARTICIPANT_ROLES = ['host', 'speaker', 'listener'] as const;
@@ -52,6 +66,17 @@ export const RECORDING_STATUSES = [
 export const RECORDING_ACCESS = ['public', 'participants'] as const;
 
 export type RoomType = (typeof ROOM_TYPES)[number];
+export type RoomCategory = (typeof ROOM_CATEGORIES)[number];
+
+/**
+ * The radio a room broadcasts: whose stream it is and where their own site is.
+ * Present only on a radio room; the stream URL itself is never part of it.
+ */
+export interface RoomRadio extends Open {
+  id: string;
+  stationName: string;
+  officialSiteUrl: string;
+}
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 export type SpeakerPermission = (typeof SPEAKER_PERMISSIONS)[number];
 
@@ -97,6 +122,12 @@ export interface Room extends Open {
 
   // Content
   topic?: string | null;
+  /** What the room is about; absent on a room made before categories. */
+  category?: RoomCategory | null;
+  /** The language spoken, a primary subtag such as `es`. */
+  language?: string | null;
+  /** Set when the room is an official radio broadcast. */
+  radio?: RoomRadio | null;
   tags?: string[];
   archived: boolean;
   seriesId?: string | null;
@@ -281,6 +312,12 @@ export function underscoreIdAsId(value: unknown): unknown {
 
 const strings = array(string);
 
+const radioCheck = looseObject<RoomRadio>({
+  id: string,
+  stationName: string,
+  officialSiteUrl: string,
+});
+
 const podcastQueueItem = looseObject<PodcastQueueItem>({
   syraPodcastId: optional(string),
   episodeId: string,
@@ -307,6 +344,9 @@ export const roomCheck = preprocess(
     speakers: withDefault(strings, () => []),
     maxParticipants: withDefault(number, () => 100),
     topic: nullish(string),
+    category: nullish(oneOf(ROOM_CATEGORIES)),
+    language: nullish(string),
+    radio: nullish(radioCheck),
     tags: optional(strings),
     archived: withDefault(boolean, () => false),
     seriesId: nullish(string),

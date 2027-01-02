@@ -1,4 +1,4 @@
-import type { Room, Recording, House, HouseVisibility, HttpClient } from '../types';
+import type { Room, RoomCategory, Recording, House, HouseVisibility, HttpClient } from '../types';
 import {
   validateRooms,
   validateRoom,
@@ -15,6 +15,10 @@ export interface CreateRoomData {
   title: string;
   description?: string;
   topic?: string;
+  /** What the room is about; left out, the backend infers it from the host's profile. */
+  category?: RoomCategory;
+  /** The language spoken (`es`); left out, the backend infers it from the host's profile. */
+  language?: string;
   scheduledStart?: string;
   speakerPermission?: 'everyone' | 'followers' | 'invited';
   type?: 'talk' | 'stage' | 'broadcast';
@@ -198,11 +202,24 @@ function parseRecordingResponse(value: unknown): RecordingResponse | null {
 
 export function createRoomsService(httpClient: HttpClient) {
   return {
-    async getRooms(status?: string, type?: string): Promise<Room[]> {
+    async getRooms(
+      status?: string,
+      type?: string,
+      filters?: {
+        category?: RoomCategory;
+        language?: string;
+        preferLanguage?: string;
+        sort?: 'trending';
+      },
+    ): Promise<Room[]> {
       try {
         const params: Record<string, string> = {};
         if (status) params.status = status;
         if (type) params.type = type;
+        if (filters?.category) params.category = filters.category;
+        if (filters?.language) params.language = filters.language;
+        if (filters?.preferLanguage) params.preferLanguage = filters.preferLanguage;
+        if (filters?.sort) params.sort = filters.sort;
         const res = await httpClient.get('/rooms', { params });
         const raw = res.rooms || res.data || res || [];
         return validateRooms(Array.isArray(raw) ? raw : []);
@@ -468,6 +485,23 @@ export function createRoomsService(httpClient: HttpClient) {
       } catch (error) {
         console.warn('Failed to start track stream', error);
         return null;
+      }
+    },
+
+    /**
+     * "Retirar": ask the admins to take a radio room down. Open to anyone who
+     * can see the room; it only queues the request.
+     */
+    async requestRadioRemoval(radioId: string, reason: string): Promise<boolean> {
+      if (!radioId || !reason.trim()) return false;
+      try {
+        await httpClient.post(`/radio-stations/${radioId}/removal-requests`, {
+          reason: reason.trim(),
+        });
+        return true;
+      } catch (error) {
+        console.warn('Failed to request radio removal', error);
+        return false;
       }
     },
 

@@ -55,6 +55,9 @@ import podcastsRoutes from './src/routes/podcasts.routes';
 import episodesRoutes from './src/routes/episodes.routes';
 import entityProfileRoutes from './src/routes/entityProfile.routes';
 import roomsRoutes from './src/routes/rooms.routes';
+import radioStationsRoutes, {
+  authRouter as radioStationsAuthRoutes,
+} from './src/routes/radioStations.routes';
 import robotsRoutes from './src/routes/robots.routes';
 import housesRoutes from './src/routes/houses.routes';
 import seriesRoutes from './src/routes/series.routes';
@@ -361,6 +364,10 @@ publicApiRouter.use('/radio', createOptionalOxyAuth(oxy), radioRoutes);
 // visibility gating); write routes self-enforce auth internally.
 publicApiRouter.use('/rooms', createOptionalOxyAuth(oxy), roomsRoutes);
 
+// Radio rooms: anyone may ask for one to come down. The claimed owner and the
+// `compliance.review` admins manage them on the authenticated router below.
+publicApiRouter.use('/radio-stations', createOptionalOxyAuth(oxy), radioStationsRoutes);
+
 // Podcasts: public reads + audio/HLS stream; private/creator routes self-enforce
 // with requireAuth. Optional auth resolves the session for entitlement + progress.
 publicApiRouter.use('/podcasts', createOptionalOxyAuth(oxy), podcastsRoutes);
@@ -379,6 +386,7 @@ authenticatedApiRouter.use('/music', musicPreferencesRoutes);
 authenticatedApiRouter.use('/artist-claims', artistClaimsRoutes);
 authenticatedApiRouter.use('/recommendations', recommendationsRoutes);
 authenticatedApiRouter.use('/recordings', recordingsRoutes);
+authenticatedApiRouter.use('/radio-stations', radioStationsAuthRoutes);
 authenticatedApiRouter.use('/houses', housesRoutes);
 authenticatedApiRouter.use('/series', seriesRoutes);
 authenticatedApiRouter.use('/reports', reportsRoutes);
