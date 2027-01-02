@@ -36,7 +36,7 @@ const BrowseScreen: React.FC = () => {
 
   const handleGenreClick = useCallback(
     (genreName: string) => {
-      router.push({ pathname: '/search', params: { q: genreName } });
+      router.push({ pathname: '/genre/[name]', params: { name: genreName } });
     },
     [router],
   );

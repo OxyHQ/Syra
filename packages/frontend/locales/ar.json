@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "استمع إلى موسيقى {{genre}} على Syra"
+    },
+    "label": "النوع",
+    "playGenre": "تشغيل {{genre}}",
+    "empty": {
+      "title": "لا توجد مقاطع {{genre}} بعد",
+      "subtitle": "لا يوجد في هذا النوع ما يمكن تشغيله الآن."
+    },
+    "errors": {
+      "load": "تعذّر تحميل هذا النوع",
+      "loadMore": "تعذّر تحميل المزيد من المقاطع"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

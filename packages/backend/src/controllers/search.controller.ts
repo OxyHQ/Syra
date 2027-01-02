@@ -14,8 +14,6 @@ import {
   type SearchPerson,
   type Track,
 } from '@syra/shared-types';
-import { getAccountDisplayName } from '@oxy.so/core';
-import type { User } from '@oxy.so/core';
 import { env } from '../config/env';
 import { getDb, isPostgresConnected } from '../db/postgres';
 import { albums, catalogEntities, tracks } from '../db/schema/catalog';
@@ -41,9 +39,8 @@ import { enrichPersons, makeOxyUsersFetcher } from '../services/podcasts/resolve
 import { toPersonLike } from './entityProfile.controller';
 import { syncPodcastSearch } from '../services/podcasts/podcastBackgroundImport';
 import { parseBoundedLimit, parseOffset } from '../utils/reqParams';
-import { logger } from '../utils/logger';
 import { oxy } from '../oxyClient';
-import { describeErrorSafely } from '../utils/error';
+import { searchOxyUsers } from '../services/search/oxyUserSearch';
 
 /** Shortest query worth triggering a background podcast directory import for. */
 const MIN_IMPORT_QUERY_LENGTH = 3;
@@ -111,34 +108,6 @@ async function countTracks(query: string): Promise<number> {
     .from(tracks)
     .where(and(playableTrackFilter(), textSearch(tracks.searchVector, query)));
   return row?.total ?? 0;
-}
-
-function formatOxyUser(profile: User): SearchUser {
-  return {
-    id: profile.id,
-    username: profile.username,
-    displayName: getAccountDisplayName(profile),
-    avatar: profile.avatar || undefined,
-    bio: profile.bio || undefined,
-    followers: profile._count?.followers,
-    following: profile._count?.following,
-  };
-}
-
-async function searchOxyUsers(
-  query: string,
-  limit: number,
-  offset: number,
-): Promise<[SearchUser[], number]> {
-  try {
-    const response = await oxy.users.search(query, { limit, offset });
-    const users = (response.data || []).map(formatOxyUser);
-
-    return [users, response.pagination?.total ?? users.length];
-  } catch (error) {
-    logger.warn('Failed searching Oxy profiles', { query, error: describeErrorSafely(error) });
-    return [[], 0];
-  }
 }
 
 /**

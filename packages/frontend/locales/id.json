@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Dengarkan musik {{genre}} di Syra"
+    },
+    "label": "Genre",
+    "playGenre": "Putar {{genre}}",
+    "empty": {
+      "title": "Belum ada lagu {{genre}}",
+      "subtitle": "Belum ada yang bisa diputar di genre ini saat ini."
+    },
+    "errors": {
+      "load": "Genre ini tidak dapat dimuat",
+      "loadMore": "Lagu lainnya tidak dapat dimuat"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

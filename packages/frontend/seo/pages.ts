@@ -120,6 +120,7 @@ export const PAGES: Record<string, PageMeta> = {
   '/podcasts/[id]': itemPage('Listen to this podcast on Syra.'),
   '/episode/[id]': itemPage('Listen to this podcast episode on Syra.'),
   '/radio/[...seed]': itemPage('Listen to a radio station on Syra.'),
+  '/genre/[name]': itemPage('Listen to the tracks in this genre on Syra.'),
   '/u/[username]': itemPage('A listener profile on Syra.'),
 
   '/library': privatePage(en.library.seo.title, en.library.seo.description),

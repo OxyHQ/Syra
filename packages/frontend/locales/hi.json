@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Syra पर {{genre}} संगीत सुनें"
+    },
+    "label": "शैली",
+    "playGenre": "{{genre}} चलाएँ",
+    "empty": {
+      "title": "अभी तक कोई {{genre}} ट्रैक नहीं है",
+      "subtitle": "इस शैली में अभी चलाने के लिए कुछ उपलब्ध नहीं है।"
+    },
+    "errors": {
+      "load": "यह शैली लोड नहीं हो सकी",
+      "loadMore": "और ट्रैक लोड नहीं हो सके"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

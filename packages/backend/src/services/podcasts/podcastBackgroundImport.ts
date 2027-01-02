@@ -31,6 +31,7 @@ import {
 } from './PodcastDirectory';
 import { importFeed } from './podcastImportService';
 import { describeErrorSafely } from '../../utils/error';
+import { withTimeout } from '../../utils/withTimeout';
 
 /** Minimum gap between directory syncs for the same normalized query (10 min). */
 const SEARCH_IMPORT_TTL_MS = 10 * 60 * 1000;
@@ -86,19 +87,6 @@ function rememberSync(key: string, now: number): void {
 
 function bulkImportEnabled(): boolean {
   return process.env.PODCAST_BULK_IMPORT_ENABLED !== 'false';
-}
-
-/** Resolve a promise to a fallback if it doesn't settle within `ms`. */
-async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 }
 
 // ── Shallow upsert (instant results) ────────────────────────────────────────────

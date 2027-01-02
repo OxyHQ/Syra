@@ -80,6 +80,7 @@ describe('web routes', () => {
     '/u/john.doe',
     '/episode/abc',
     '/radio/track/abc',
+    '/genre/Hip%20Hop',
     '/join-playlist?token=abc',
     '/create-playlist',
     '/upload',
