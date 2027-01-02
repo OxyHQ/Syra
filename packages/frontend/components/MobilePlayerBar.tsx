@@ -13,6 +13,7 @@ import { SpeedPill, SkipButton } from './podcast/PodcastTransportControls';
 import { CastButton } from './CastButton';
 import { webViewStyle } from '@/utils/webStyles';
 import { createTokenStyles } from '@oxy.so/bloom/theme';
+import { MOBILE_BOTTOM_NAV_HEIGHT } from '@/constants/layout';
 
 interface WebPressTarget {
   getBoundingClientRect?: () => { left: number; width: number };
@@ -106,8 +107,8 @@ export const MobilePlayerBar: React.FC = () => {
 
   // Mobile: Floating, rounded, positioned above bottom nav
   const containerStyle = useMemo(() => {
-    // Calculate bottom position: bottom nav (60px + 8px padding) + no gap
-    const bottomOffset = 68 + (Platform.OS === 'web' ? 0 : insets.bottom);
+    // Bottom position: directly above the bottom nav, no gap
+    const bottomOffset = MOBILE_BOTTOM_NAV_HEIGHT + (Platform.OS === 'web' ? 0 : insets.bottom);
 
     return {
       ...styles.container,

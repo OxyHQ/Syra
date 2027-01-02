@@ -50,6 +50,28 @@ function normalizeGenreNames(names: readonly string[]): string[] {
 }
 
 /**
+ * The genre a TRACK is filed under: the first non-blank entry of its genre tags,
+ * trimmed, or `null` when it has none.
+ *
+ * `tracks.metadata_genre[]` is what a creator writes (upload tags, the edit
+ * form); `tracks.genre` is the single value everything that ENUMERATES or
+ * MATCHES genres reads — the `/browse` genre cards, `/browse/genres/:genre/tracks`,
+ * the radio genre pools and the taste signals — through the partial
+ * `tracks_genre_idx`. Nothing but this function may derive the second from the
+ * first, and every write of `metadata_genre` must store its result in `genre`:
+ * the two were once written independently (the upload paths wrote only the
+ * array), and `/browse` then rendered "No music here yet" for a catalogue whose
+ * home page was full. Migration `0044` backfilled the rows written before this.
+ */
+export function primaryTrackGenre(tags: readonly string[] | null | undefined): string | null {
+  for (const tag of tags ?? []) {
+    const name = tag.trim();
+    if (name.length > 0) return name;
+  }
+  return null;
+}
+
+/**
  * Resolve genre NAMES to `genres.id`s, creating any that do not exist yet.
  *
  * `onConflictDoNothing` plus a follow-up read rather than `onConflictDoUpdate`:

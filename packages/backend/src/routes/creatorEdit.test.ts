@@ -191,6 +191,26 @@ describe('PATCH /api/tracks/:id', () => {
     });
   });
 
+  it('re-files the track under the first genre tag, so browse follows the edit', async () => {
+    const { track } = await seedOwnedCatalog();
+
+    await withRouter('/api/tracks', tracksRoutes, OWNER_ID, async (baseUrl) => {
+      const tagged = await patch(`${baseUrl}/api/tracks/${track.id}`, {
+        metadata: { genre: ['  Latin Music ', 'Pop'] },
+      });
+      expect(tagged.status).toBe(200);
+      const afterTag = await readTrack(track.id);
+      expect(afterTag?.metadataGenre).toEqual(['  Latin Music ', 'Pop']);
+      expect(afterTag?.genre).toBe('Latin Music');
+
+      const cleared = await patch(`${baseUrl}/api/tracks/${track.id}`, {
+        metadata: { genre: [] },
+      });
+      expect(cleared.status).toBe(200);
+      expect((await readTrack(track.id))?.genre).toBeNull();
+    });
+  });
+
   it('rejects a non-owner with 403 and leaves the track unchanged', async () => {
     const { track } = await seedOwnedCatalog();
 

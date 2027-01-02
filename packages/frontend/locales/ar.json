@@ -100,7 +100,8 @@
     "nextTrack": "Next track",
     "createAccount": "Create account",
     "playbackFailed": "Could not start playback",
-    "playTitle": "Play {{title}}"
+    "playTitle": "Play {{title}}",
+    "search": "بحث"
   },
   "catalog": {
     "empty": {

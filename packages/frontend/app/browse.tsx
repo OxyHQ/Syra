@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@oxy.so/bloom/theme';
 import { useRouter } from 'expo-router';
 import SEO from '@/components/SEO';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { ExploreSection } from '@/components/ExploreSection';
 import { GenreCard } from '@/components/GenreCard';
 import { ResponsiveGrid } from '@/components/ResponsiveGrid';
@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   // `EmptyState` fills a screen by default; inside this scroll view it sizes to
   // its own content and lets the screen background show through.
   emptyState: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     paddingVertical: 48,
     backgroundColor: 'transparent',
   },

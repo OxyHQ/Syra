@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import SEO from '@/components/SEO';
 import { TrackRow } from '@/components/TrackRow';
 import { LibraryListSkeleton } from '@/components/skeletons';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { useAuthGate } from '@/hooks/useAuthGate';
 import { libraryService } from '@/services/libraryService';
 import { LIBRARY_TRACKS_QUERY_KEY } from '@/hooks/useLibrary';
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
   // States rendered INSIDE the scroll view: no `flex: 1` stretch and no opaque
   // background of their own, so they sit inline under the header + controls.
   inlineState: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     paddingVertical: 32,
     backgroundColor: 'transparent',
   },

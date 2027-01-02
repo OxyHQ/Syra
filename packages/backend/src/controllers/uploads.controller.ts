@@ -79,6 +79,7 @@ import {
 } from '../db/creators/uploads';
 import { toUploadTrackDto, uploadImageIds } from '../db/creators/serialize';
 import { loadImageVariants } from '../db/catalog/hydrate';
+import { primaryTrackGenre } from '../db/catalog/genres';
 
 import {
   extractMetadata,
@@ -1369,6 +1370,12 @@ async function publishContribution(params: PublishParams): Promise<string> {
   const audioSourceUrl = `/api/audio/${trackId}`;
   const isExplicit = overrides.isExplicit ?? metadata.isExplicit ?? false;
 
+  const trackGenres = overrides.genres?.length
+    ? overrides.genres
+    : metadata.genres.length
+      ? metadata.genres
+      : (params.verifiedIsrc?.genres ?? []);
+
   const trackValues = {
     id: trackId,
     title: preferOverride(overrides.title, metadata.title) ?? 'Untitled',
@@ -1403,11 +1410,9 @@ async function publishContribution(params: PublishParams): Promise<string> {
      * contributes nothing to it and a catalogue of such files renders an
      * empty browse screen however much music it holds.
      */
-    metadataGenre: overrides.genres?.length
-      ? overrides.genres
-      : metadata.genres.length
-        ? metadata.genres
-        : (params.verifiedIsrc?.genres ?? []),
+    metadataGenre: trackGenres,
+    /** The one value `/browse` and the genre radio read: see `primaryTrackGenre`. */
+    genre: primaryTrackGenre(trackGenres),
     metadataBpm: metadata.bpm,
     metadataKey: metadata.key,
     metadataExplicit: isExplicit,

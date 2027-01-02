@@ -14,6 +14,22 @@ import { flattenStyleArray } from '@/styles/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { createTokenStyles, tokenAlpha } from '@oxy.so/bloom/theme';
 
+/**
+ * `containerStyle` for an EmptyState that sits INSIDE a scroll view or list and
+ * must size to its own content instead of filling a screen.
+ *
+ * Use this, never `flex: 0`. react-native-web expands `flex: 0` to
+ * `flex: 0 1 0%`: a zero flex-basis that can shrink, so the block collapses to
+ * its own padding and its centred icon and title overflow onto whatever sits
+ * above it (the signed-out library's lock landed on the filter chips). Naming
+ * the three longhands keeps the basis at `auto`, the content height.
+ */
+export const INLINE_EMPTY_STATE: ViewStyle = {
+  flexGrow: 0,
+  flexShrink: 0,
+  flexBasis: 'auto',
+};
+
 export interface EmptyStateProps {
   title?: string;
   subtitle?: string;

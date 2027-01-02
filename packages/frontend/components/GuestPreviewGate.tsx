@@ -3,7 +3,7 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useOxy } from '@oxy.so/services/ui/client';
 import type { RadioGate } from '@syra/shared-types';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 
 interface GuestPreviewGateProps {
   gate: RadioGate;
@@ -44,7 +44,7 @@ const styles = StyleSheet.create({
   // `EmptyState` is built to fill a screen; at the foot of a track list it has
   // to size to its own content and let the station background show through.
   container: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     backgroundColor: 'transparent',
     paddingVertical: 24,
   },

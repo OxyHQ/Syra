@@ -19,7 +19,7 @@ import { ResponsiveGrid } from '@/components/ResponsiveGrid';
 import { TrackRow } from '@/components/TrackRow';
 import { EpisodeRow } from '@/components/EpisodeRow';
 import { ExploreSection } from '@/components/ExploreSection';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { GenreGridSkeleton, MediaCardRowSkeleton, TrackListSkeleton } from '@/components/skeletons';
 import { usePlayerStore } from '@/stores/playerStore';
 import { usePlayEntity } from '@/hooks/usePlayEntity';
@@ -1154,7 +1154,7 @@ const styles = StyleSheet.create({
   // EmptyState defaults to a full-height block painted with the app background;
   // in this scroll view it must size to its content and let the screen show through.
   searchStateContainer: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     paddingVertical: 48,
     backgroundColor: 'transparent',
   },
