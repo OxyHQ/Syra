@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import * as ReactNative from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLiveConfig } from '../context/LiveConfigContext';
 import type { RoomRadio } from '../types';
 
@@ -22,6 +23,9 @@ export const RADIO_STRINGS: Record<string, string> = {
 /** The reason a removal request may carry; the backend refuses a longer one. */
 export const RADIO_REMOVAL_REASON_MAX = 1000;
 
+// `Linking` is read off the namespace at press time, not imported by name: a test that
+// stands in for react-native with only the primitives it draws must not stop this
+// module from loading.
 /**
  * What a room says when it plays a radio station: who the broadcast is, that it
  * is played from the station's own website (not made on Syra), a link to that
@@ -73,7 +77,7 @@ export function RadioNotice({ radio }: { radio: RoomRadio }) {
       <View style={styles.actions}>
         <TouchableOpacity
           accessibilityRole="link"
-          onPress={() => void Linking.openURL(radio.officialSiteUrl)}
+          onPress={() => void ReactNative.Linking.openURL(radio.officialSiteUrl)}
         >
           <Text style={[styles.link, { color: theme.colors.primary }]}>
             {tr('agora.radio.officialSite')}

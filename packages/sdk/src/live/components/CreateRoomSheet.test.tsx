@@ -37,6 +37,7 @@ mock.module('react-native', () => ({
     ),
   StyleSheet: { create: <T,>(styles: T) => styles },
   AccessibilityInfo: { announceForAccessibility: (m: string) => announce(m) },
+  Linking: { openURL: async () => {} },
 }));
 mock.module('@expo/vector-icons/createIconSet', () => ({
   default: () => (props: { name: string }) => React.createElement('glyph', props),
