@@ -8,7 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { radioSeedTypeSchema, type RadioSeed, type Track } from '@syra/shared-types';
 import SEO from '@/components/SEO';
 import { TrackRow } from '@/components/TrackRow';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { GuestPreviewGate } from '@/components/GuestPreviewGate';
 import { TrackListSkeleton } from '@/components/skeletons';
 import { useRadioStation, useResetRadioStation } from '@/hooks/useRadio';
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   },
   // `EmptyState` fills a screen by default; inside the list it sizes to content.
   state: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     backgroundColor: 'transparent',
     paddingVertical: 32,
   },

@@ -3,7 +3,7 @@ import { StyleSheet, View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@oxy.so/bloom/theme';
 import { MediaCardRowSkeleton } from '@/components/skeletons';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { createTokenStyles } from '@oxy.so/bloom/theme';
 
 interface ExploreSectionProps {
@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
   // EmptyState defaults to a full-height, app-background block; inside a section
   // it must size to its content and let the screen background show through.
   stateContainer: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     minHeight: 100,
     backgroundColor: 'transparent',
   },

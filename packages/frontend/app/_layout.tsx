@@ -6,7 +6,14 @@ import { focusManager, onlineManager } from '@tanstack/react-query';
 import { Slot } from 'expo-router';
 import { preventNativeSplashAutoHide, useHideNativeSplashWhenReady } from '@oxy.so/expo-splash';
 import React, { useCallback, useEffect, useMemo, useState, memo } from 'react';
-import { AppState, Platform, StyleSheet, View, type AppStateStatus } from 'react-native';
+import {
+  AppState,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type AppStateStatus,
+} from 'react-native';
 
 // Components
 import AppSplashScreen from '@/components/AppSplashScreen';
@@ -18,7 +25,7 @@ import { ThemedView } from '@/components/ThemedView';
 import { Panel } from '@/components/Panel';
 import { AppProviders } from '@/components/providers/AppProviders';
 import { Provider as PortalProvider, Outlet as PortalOutlet } from '@/components/Portal';
-import { PLAYER_BAR_HEIGHT } from '@/constants/layout';
+import { PLAYER_BAR_HEIGHT, librarySidebarWidth } from '@/constants/layout';
 
 // Hooks
 import { useKeyboardVisible } from '@oxy.so/bloom/hooks';
@@ -97,6 +104,7 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
   const theme = useTheme();
   const { forwardWheelEvent } = useLayoutScroll();
   const isDesktop = useIsDesktop();
+  const { width: windowWidth } = useWindowDimensions();
   const keyboardVisible = useKeyboardVisible();
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const currentEpisode = usePlayerStore((s) => s.currentEpisode);
@@ -122,11 +130,7 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
   // the top safe-area inset that grows the TopBar on native is absorbed
   // automatically). On web `insets.top` is 0, so `TOP_BAR_HEIGHT` is exact.
   const NOW_PLAYING_WIDTH = 360;
-  const LIBRARY_WIDTH_EXPANDED = 320;
-  const LIBRARY_WIDTH_COLLAPSED = 72;
-  const librarySidebarWidth = isLibrarySidebarExpanded
-    ? LIBRARY_WIDTH_EXPANDED
-    : LIBRARY_WIDTH_COLLAPSED;
+  const sidebarWidth = librarySidebarWidth(windowWidth, isLibrarySidebarExpanded);
   const panelHeight = webDimension(
     isScreenNotMobile
       ? `calc(100vh - ${TOP_BAR_HEIGHT}px - ${PLAYER_BAR_HEIGHT}px - ${outerPadding}px)`
@@ -169,7 +173,7 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
         leftSidebarContainer: {
           flexShrink: 0,
           flexGrow: isLibraryFullscreen ? 1 : 0,
-          width: isLibraryFullscreen ? undefined : librarySidebarWidth,
+          width: isLibraryFullscreen ? undefined : sidebarWidth,
           ...Platform.select({
             web: {
               height: panelHeight,
@@ -209,7 +213,7 @@ const MainLayout: React.FC<MainLayoutProps> = memo(({ isScreenNotMobile }) => {
       panelHeight,
       isLibraryFullscreen,
       isNowPlayingFullscreen,
-      librarySidebarWidth,
+      sidebarWidth,
     ],
   );
 

@@ -587,6 +587,13 @@ export const TopBar: React.FC = () => {
   );
 };
 
+/**
+ * Space kept free on each side of the centred nav + search group: the right
+ * section is four 40px buttons and three 12px gaps (196px) plus the bar's 16px
+ * padding. The logo side gets the same so the group stays centred.
+ */
+const CENTER_SECTION_GUTTER = 228;
+
 const styles = StyleSheet.create({
   // `position: 'sticky'` is a react-native-web value; native uses static flow.
   // `height`/`paddingTop` are overridden per-render to add the top safe-area
@@ -630,10 +637,15 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 0,
   },
+  // Centred over the whole bar, so it is kept clear of the logo and the
+  // four-button right section by padding on BOTH sides (keeping it centred on
+  // wide screens). Without it the 400px minimum search field ran under the
+  // account buttons at tablet widths.
   centerSection: {
     position: 'absolute',
     left: 0,
     right: 0,
+    paddingHorizontal: CENTER_SECTION_GUTTER,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -644,6 +656,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flexShrink: 1,
+    minWidth: 0,
   },
   separator: {
     width: 1,
@@ -652,9 +666,15 @@ const styles = StyleSheet.create({
   activeButton: {
     borderRadius: 20,
   },
+  // 500 wide when there is room; it gives way (to 96) before it would cover
+  // the buttons beside it.
   searchShell: {
     position: 'relative',
-    minWidth: 400,
+    // An explicit width, not a flex-basis: the field's content is absolutely
+    // positioned, so the shell has no intrinsic width of its own to basis from.
+    width: 500,
+    flexShrink: 1,
+    minWidth: 96,
     maxWidth: 500,
     height: 48,
     zIndex: 5,
@@ -693,7 +713,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 24,
-    minWidth: 398,
+    minWidth: 0,
     maxWidth: 498,
   },
   searchInput: {

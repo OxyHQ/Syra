@@ -17,7 +17,7 @@ import { Image } from 'expo-image';
 import { toast } from '@oxy.so/bloom/toast';
 import type { UserUploadAsTrack } from '@syra/shared-types';
 import SEO from '@/components/SEO';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { LibraryListSkeleton } from '@/components/skeletons';
 import { useAuthGate } from '@/hooks/useAuthGate';
 import {
@@ -624,7 +624,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   inlineState: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     paddingVertical: 32,
     backgroundColor: 'transparent',
   },

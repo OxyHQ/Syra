@@ -382,12 +382,10 @@ export const LibrarySidebarExpanded: React.FC<LibrarySidebarExpandedProps> = ({
         </View>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-        style={styles.container}
-      >
+      {/* Wraps instead of scrolling sideways: the sidebar is narrower than seven
+          chips, and a chip scrolled out of sight at the panel edge (it read as a
+          cut-off "U") looked like a layout bug rather than a scroll affordance. */}
+      <View style={styles.filters}>
         {FILTERS.map((filter) => {
           const isActive = activeFilter === filter;
           return (
@@ -404,7 +402,7 @@ export const LibrarySidebarExpanded: React.FC<LibrarySidebarExpandedProps> = ({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       <View style={styles.row4}>
         {/* Bloom's Search rather than a hand-rolled box: it carries the pill
@@ -598,8 +596,13 @@ const styles = StyleSheet.create({
   },
   row2: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   row3: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  content: { gap: 8, paddingHorizontal: 12 },
-  container: { marginBottom: 10, flexGrow: 0 },
+  filters: {
+    marginBottom: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 12,
+  },
   row4: {
     marginBottom: 10,
     flexDirection: 'row',

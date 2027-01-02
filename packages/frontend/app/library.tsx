@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@oxy.so/bloom/theme';
 import SEO from '@/components/SEO';
 import { LibraryListSkeleton } from '@/components/skeletons';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, INLINE_EMPTY_STATE } from '@/components/common/EmptyState';
 import { Fab } from '@/components/ui/Fab';
 import { useAuthGate } from '@/hooks/useAuthGate';
 import { useCollapseOnScroll } from '@/hooks/useCollapseOnScroll';
@@ -753,7 +753,7 @@ const styles = StyleSheet.create({
   // States rendered INSIDE the scroll view: no `flex: 1` stretch and no opaque
   // background of their own, so they sit inline under the filter row.
   inlineState: {
-    flex: 0,
+    ...INLINE_EMPTY_STATE,
     paddingVertical: 32,
     backgroundColor: 'transparent',
   },
@@ -785,7 +785,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  row4: { marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // Wraps: a single row of seven chips is wider than a phone, and the chips it
+  // pushed past the edge were unreachable (nothing in the row scrolls).
+  row4: {
+    marginBottom: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
   section: { marginBottom: 24 },
   stack: { gap: 0 },
   controlButton: {

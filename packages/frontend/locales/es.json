@@ -100,7 +100,8 @@
     "nextTrack": "Siguiente canción",
     "createAccount": "Crear cuenta",
     "playbackFailed": "No se ha podido iniciar la reproducción",
-    "playTitle": "Reproducir {{title}}"
+    "playTitle": "Reproducir {{title}}",
+    "search": "Buscar"
   },
   "catalog": {
     "empty": {
