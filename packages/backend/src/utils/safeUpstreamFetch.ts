@@ -3,7 +3,7 @@ import https from 'node:https';
 import type { LookupAddress, LookupAllOptions, LookupOneOptions } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 import { URL } from 'node:url';
-import { assertSafePublicUrl } from './ssrfGuard';
+import { assertSafePublicUrl, type PortPolicy } from './ssrfGuard';
 
 /**
  * Shared SSRF-safe upstream HTTP fetch primitives.
@@ -178,11 +178,12 @@ export async function fetchUpstreamFollowingRedirects(
   initialUrl: string,
   extras: UpstreamRequestExtras,
   signal: AbortSignal,
+  portPolicy: PortPolicy = 'standard',
 ): Promise<UpstreamResult> {
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const guard = await assertSafePublicUrl(currentUrl);
+    const guard = await assertSafePublicUrl(currentUrl, portPolicy);
     if (!guard.ok) {
       throw new SsrfRejection(guard.reason);
     }

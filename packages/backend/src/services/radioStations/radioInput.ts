@@ -89,6 +89,6 @@ export function profileLanguage(
 export async function validatePlayableStream(
   url: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const result = await validatePlayableAudioUrl(url);
+  const result = await validatePlayableAudioUrl(url, 'stream');
   return result.ok ? result : { ok: false, message: result.message };
 }

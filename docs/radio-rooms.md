@@ -9,7 +9,7 @@ takedown form on oxy.so.
 
 There is no new audio path. A radio room starts the same **LiveKit URL ingress** a
 host's "add a stream" uses (`applyUrlIngressToRoom`, `routes/rooms.routes.ts`),
-after the same SSRF-guarded probe (`validatePlayableAudioUrl`): LiveKit
+after the same SSRF-guarded probe (`validatePlayableAudioUrl`, which for a station URL also admits an unprivileged port such as Icecast's 8000: `PortPolicy` `stream` in `utils/ssrfGuard.ts`; the address checks are unchanged): LiveKit
 (`livekit.oxy.so`) pulls the station's URL and re-publishes it into the room.
 **Listeners hear the audio from LiveKit, not from the station's server**, so the
 station sees one connection from LiveKit instead of one per listener, and a
