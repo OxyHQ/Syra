@@ -24,7 +24,12 @@ import { clearDb, connectDb, disconnectDb } from '../../../test/postgres';
 import { getDb } from '../../postgres';
 import { albumGenres, albums, catalogEntities, imageAssets } from '../../schema/catalog';
 import { genres } from '../../schema/genres';
-import { albumGenreNames, resolveMusicGenreIds, setAlbumGenres } from '../genres';
+import {
+  albumGenreNames,
+  primaryTrackGenre,
+  resolveMusicGenreIds,
+  setAlbumGenres,
+} from '../genres';
 
 beforeAll(connectDb);
 afterEach(clearDb);
@@ -187,5 +192,23 @@ describe('setAlbumGenres — replaces, never appends', () => {
     await setAlbumGenres(getDb(), albumId, []);
 
     expect(await albumGenreNames(albumId)).toEqual([]);
+  });
+});
+
+describe('primaryTrackGenre', () => {
+  it('is the first tag that is not blank, trimmed', () => {
+    expect(primaryTrackGenre(['Latin Music', 'Pop'])).toBe('Latin Music');
+    expect(primaryTrackGenre(['', '   ', '  Folk ', 'Pop'])).toBe('Folk');
+  });
+
+  it('keeps the spelling the creator wrote', () => {
+    expect(primaryTrackGenre(['HIP-HOP'])).toBe('HIP-HOP');
+  });
+
+  it('is null for no tags, so the track stays off the genre cards', () => {
+    expect(primaryTrackGenre([])).toBeNull();
+    expect(primaryTrackGenre(['', ' '])).toBeNull();
+    expect(primaryTrackGenre(null)).toBeNull();
+    expect(primaryTrackGenre(undefined)).toBeNull();
   });
 });

@@ -534,6 +534,8 @@ describe('POST /api/tracks/upload by uploadId', () => {
     expect(enqueued).toEqual([trackId]);
     const [row] = await getDb().select().from(tracks).where(eq(tracks.id, trackId));
     expect(row?.metadataGenre).toEqual(['folk']);
+    // `/browse` and the genre radio read `genre`, not the tag array.
+    expect(row?.genre).toBe('folk');
     expect(bucket.has(keyOf(target))).toBe(false);
   });
 

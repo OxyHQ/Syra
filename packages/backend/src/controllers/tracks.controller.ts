@@ -15,6 +15,7 @@ import {
 } from '../db/schema/catalog';
 import { PROTECTED_COLUMNS_BY_TABLE } from '../db/schema/protectedColumns';
 import { descNullsLast } from '../db/catalog/containers';
+import { primaryTrackGenre } from '../db/catalog/genres';
 import { textSearch } from '../db/catalog/search';
 import { loadTrackCredits, toTrackDtos } from '../db/catalog/hydrate';
 import { findOwnedArtist } from '../db/catalog/ownership';
@@ -439,6 +440,7 @@ export const uploadTrack = async (req: AuthRequest, res: Response, next: NextFun
             primaryColor: coverArtColors?.primaryColor,
             secondaryColor: coverArtColors?.secondaryColor,
             metadataGenre,
+            genre: primaryTrackGenre(metadataGenre),
             metadataExplicit: explicit,
             isExplicit: explicit,
             isAvailable: true,
@@ -590,7 +592,12 @@ export const updateTrack = async (req: AuthRequest, res: Response, next: NextFun
      */
     if (updates.metadata !== undefined) {
       const metadata = updates.metadata;
-      if (metadata.genre !== undefined) set.metadataGenre = metadata.genre;
+      if (metadata.genre !== undefined) {
+        set.metadataGenre = metadata.genre;
+        // The single value browse and radio read follows the tags, or an edit
+        // would leave the track filed under its old genre (or under none).
+        set.genre = primaryTrackGenre(metadata.genre);
+      }
       if (metadata.bpm !== undefined) set.metadataBpm = metadata.bpm;
       if (metadata.key !== undefined) set.metadataKey = metadata.key;
       if (metadata.explicit !== undefined) set.metadataExplicit = metadata.explicit;
