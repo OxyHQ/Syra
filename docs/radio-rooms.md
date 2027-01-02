@@ -7,24 +7,29 @@ takedown form on oxy.so.
 
 ## How the audio travels
 
-Two modes, decided by the stream URL (`radioPlaybackMode`, shown as `radio.playback`):
+Nothing is played from Syra or LiveKit: the public room carries a URL (`radio.streamUrl`,
+`radio.playback` is always `direct`) and the listener's app plays it, with no sign-in (there
+is no LiveKit token to get; `POST /rooms/:id/token` answers `radio_room`). The client plays
+HLS inline too (hls.js on the web, the platform player on a phone). The URL is decided by the
+stored stream URL alone (`radioPlaybackMode`):
 
-- **`direct`: an `https:` stream.** The room carries the station's own stream URL
-  (`radio.streamUrl`) and the listener's app plays it straight from the station:
-  nothing goes through Syra or LiveKit, so it is not proxied, recorded, re-encoded,
-  cached or stripped of anything, and a signed-out visitor can listen (there is no
-  LiveKit token to get; `POST /rooms/:id/token` answers `radio_room`). The client plays
-  HLS inline too (hls.js on the web, the platform player on a phone).
-- **`ingress`: an `http:`-only stream.** A browser refuses `http:` audio on an
-  `https:` page, so LiveKit's URL ingress (`applyUrlIngressToRoom`, after the
-  SSRF-guarded `validatePlayableAudioUrl` probe) pulls it into the room and a signed-in
-  listener joins it as for any room. LiveKit cannot take a stream that announces ICY
-  metadata (`icy-metaint`): GStreamer calls it `application/x-icy` and LiveKit ends the
-  ingress at once ("unsupported mime type"), so give such a station its `https:` URL.
-  The stream URL stays private in this mode.
+- **An `https:` stream** is played **straight from the station**: not proxied, recorded,
+  re-encoded, cached or stripped of anything.
+- **An `http:` stream** cannot play on an `https:` page (mixed content), so the URL is
+  Syra's HTTPS stream endpoint, `GET /api/radio-stations/:id/stream`, which passes the
+  station's bytes through **unchanged**. Only a registered, enabled station whose stream is
+  `http:` answers (there is no URL in the request, so it cannot be pointed anywhere); the
+  upstream goes through the SSRF guard (every hop's address, TLS verified for `https:`
+  upstreams); nothing is recorded, cached (`no-store`), re-encoded or edited; the listener's
+  address never reaches the station; at most 200 relayed listeners per API instance.
 
-The room is a `broadcast` hosted as the profile the station is attached to, and never
-recorded.
+LiveKit's URL ingress was tried first and cannot carry most stations: GStreamer treats a
+Shoutcast/Icecast response that announces `icy-metaint` as `application/x-icy` and LiveKit
+ends the ingress at once ("unsupported mime type (application/x-icy) for the source media").
+24 of the first 29 stations did that, and the reconciler restarted them every minute. A room
+from that time still has an ingress: the reconciler deletes it and keeps the room.
+
+The room is a `broadcast` hosted as the profile the station is attached to, and never recorded.
 
 ## Data
 
@@ -36,7 +41,7 @@ recorded.
   (`radio_stations_enabled_needs_terms_check`).
 - `rooms.radio_station_id`, `rooms.category`, `rooms.language` — a room carries its
   station, what it is about and the language spoken. The public room shows
-  `radio: { id, stationName, officialSiteUrl, playback, streamUrl?, licence? }` (`streamUrl` only for a `direct` station).
+  `radio: { id, stationName, officialSiteUrl, playback, streamUrl, licence? }`.
 
 ## Who can do what (`/api/radio-stations`)
 
@@ -78,24 +83,18 @@ A rebroadcast needs no person. A station row (profile, stream, label, licence,
 category, language, `enabled`) is enough: the server creates the room hosted as the
 profile, with nobody signed in as the profile and no admin click.
 `startRadioReconciler` (`server.ts`) looks at every enabled station 15 s after boot
-and every minute.
+and every minute: it opens the room if there is none and asks the stream (the same
+SSRF-guarded probe a host's "add a stream" uses, which for a station also admits an
+unprivileged port such as Icecast's 8000: `PortPolicy` `stream` in `utils/ssrfGuard.ts`;
+the address checks are unchanged) whether it still answers as audio, at most every 5
+minutes per station. A stream that does not is asked again after a backoff (30 s, 1 min,
+2 min ... 15 min, in `failure_count` / `retry_at`, shared by every API instance through
+an atomic claim, surviving deploys); after three failed checks in a row its room leaves
+the list, and it comes back when the stream does. Nothing restarts a stream that is
+playing: the reconciler never touches audio.
 
-- A **direct** station: the room is opened if there is none, and the stream is asked
-  (the same SSRF-guarded probe a host's "add a stream" uses, which for a station also
-  admits an unprivileged port such as Icecast's 8000: `PortPolicy` `stream` in
-  `utils/ssrfGuard.ts`; the address checks are unchanged) whether it still answers as
-  audio, at most every 5 minutes per station. A stream that does not is asked again
-  after a backoff; after three failed checks in a row its room leaves the list, and it
-  comes back when the stream does.
-- An **ingress** station: left alone while LiveKit reports the ingress taking audio in
-  (`isIngressRunning`); restarted only when it is not, on the same room. A LiveKit outage
-  is not read as a dead stream.
-
-Both backoffs (30 s, 1 min, 2 min ... 15 min) live in the station row
-(`failure_count` / `retry_at`), so they survive deploys, and an atomic claim
-(`claimRadioStationRestart`) lets one API instance act on a station at a time. A
-station seen healthy starts over. An admin disable (`admin_disabled_at`, with
-`enabled` off) ends the room at once and nothing reopens it.
+An admin disable (`admin_disabled_at`, with `enabled` off) ends the room at once and
+nothing reopens it.
 
 ## The operator command
 
@@ -132,6 +131,8 @@ bun run attach:radio-station -- --file=stations.json --operator=<id> --apply [--
 COMMAND_JSON='["bun","packages/backend/dist/src/scripts/attachRadioStation.js","--url=<presigned https URL>","--operator=<id>","--apply"]' \
   bash .github/scripts/run-one-shot-ecs-task.sh
 ```
+
+Changing a station's data updates its room in place: it keeps its id and its listen URL (the title, category and language are rewritten).
 
 `--clear-admin-disable` switches on a station an admin disabled (refused without it).
 

@@ -25,19 +25,24 @@ export type RadioStationRow = typeof radioStations.$inferSelect;
 // ── Response shapes ───────────────────────────────────────────────────────
 
 /**
- * How a station's audio reaches a listener.
- *  - `direct`: the listener's app plays the station's own stream (an `https:` URL: a
- *    browser refuses `http:` audio on an `https:` page). Nothing passes through
- *    Syra or LiveKit, so it is not proxied, recorded, re-encoded or cached, and no
- *    sign-in is needed.
- *  - `ingress`: an `http:`-only stream LiveKit pulls into the room (its URL ingress;
- *    a signed-in listener joins the room). It works for a stream that does not
- *    announce ICY metadata (`icy-metaint`), which LiveKit cannot take.
+ * How a station's audio reaches a listener, decided by its stream URL alone:
+ *  - `direct`: an `https:` stream. The listener's app plays the station's own stream;
+ *    nothing passes through Syra or LiveKit, so it is not proxied, recorded,
+ *    re-encoded or cached, and no sign-in is needed.
+ *  - `relay`: an `http:` stream, which no browser plays on an `https:` page.
+ *    Syra's HTTPS stream endpoint passes its bytes through, unchanged, for a
+ *    registered, enabled station only. Clients see it as `direct`, with that URL.
  */
-export type RadioPlayback = 'direct' | 'ingress';
+export type RadioPlayback = 'direct' | 'relay';
 
-export function radioPlaybackMode(streamUrl: string): RadioPlayback {
-  return new URL(streamUrl).protocol === 'https:' ? 'direct' : 'ingress';
+export function radioPlaybackMode(station: Pick<RadioStationRow, 'streamUrl'>): RadioPlayback {
+  return new URL(station.streamUrl).protocol === 'https:' ? 'direct' : 'relay';
+}
+
+/** The HTTPS endpoint a `relay` station is played from. */
+export function radioRelayUrl(stationId: string): string {
+  const origin = (process.env.STREAM_KEY_BASE_URL || 'https://api.syra.fm').replace(/\/+$/, '');
+  return `${origin}/api/radio-stations/${stationId}/stream`;
 }
 
 /** What a room says about the radio it broadcasts. */
@@ -45,15 +50,23 @@ export interface PublicRadio {
   id: string;
   stationName: string;
   officialSiteUrl: string;
-  playback: RadioPlayback;
+  /** Always `direct` for the app: it plays `streamUrl` (a `relay` station reads as `direct` too). */
+  playback: 'direct';
   /**
-   * For `direct` playback only: the station's own stream, played by the listener's
-   * app straight from the station (nothing is relayed through Syra or LiveKit). An
-   * `ingress` station's URL stays private, as a room's stream URL always was.
+   * The URL the listener's app plays: the station's own `https:` stream or, for an
+   * `http:` one, Syra's HTTPS stream endpoint.
    */
-  streamUrl?: string;
+  streamUrl: string;
   /** The licence the station broadcasts under, when it asks to be credited. */
   licence?: { name: string; url: string };
+}
+
+function playbackFields(station: RadioStationRow): Pick<PublicRadio, 'playback' | 'streamUrl'> {
+  return {
+    playback: 'direct',
+    streamUrl:
+      radioPlaybackMode(station) === 'relay' ? radioRelayUrl(station.id) : station.streamUrl,
+  };
 }
 
 export function toPublicRadio(station: RadioStationRow): PublicRadio {
@@ -61,8 +74,7 @@ export function toPublicRadio(station: RadioStationRow): PublicRadio {
     id: station.id,
     stationName: station.stationName,
     officialSiteUrl: station.officialSiteUrl,
-    playback: radioPlaybackMode(station.streamUrl),
-    ...(radioPlaybackMode(station.streamUrl) === 'direct' ? { streamUrl: station.streamUrl } : {}),
+    ...playbackFields(station),
     ...(station.licenceName && station.licenceUrl
       ? { licence: { name: station.licenceName, url: station.licenceUrl } }
       : {}),

@@ -28,11 +28,16 @@ import { radioFakes } from '../test/radioFakes';
 import { clearDb, connectDb, disconnectDb } from '../test/postgres';
 import { stubComplianceReviewers } from '../test/complianceReview';
 import { createRoom, findRoomById, setRoomArchived } from '../db/rooms/rooms';
-import { findLiveRoomIdsForStation, findRadioStationById } from '../db/rooms/radio';
+import {
+  findLiveRoomIdsForStation,
+  findRadioStationById,
+  insertRadioStation,
+  updateRadioStation,
+} from '../db/rooms/radio';
 import { OwnerType, RoomStatus, RoomType, SpeakerPermission } from '../db/rooms/types';
 import { oxy } from '../oxyClient';
 import { closeIO, initializeIO } from '../utils/socket';
-import radioStationsRoutes from './radioStations.routes';
+import radioStationsRoutes, { radioStreamRouter, relayStreamsInUse } from './radioStations.routes';
 import roomsRoutes, { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } from './rooms.routes';
 
 const fakeIO = {
@@ -72,6 +77,7 @@ beforeAll(async () => {
     }
     next();
   };
+  app.use('/api/radio-stations', radioStreamRouter);
   app.use('/api/rooms', signIn, roomsRoutes);
   const gate: express.RequestHandler = (req, res, next) =>
     (req as AuthRequest).user ? next() : void res.status(401).json({ message: 'Unauthorized' });
@@ -329,21 +335,22 @@ describe('enabling a station', () => {
     expect(((await res.json()) as { code: string }).code).toBe('radio_room');
   });
 
-  it('pulls an http-only station into the room through LiveKit, and its stream URL stays private', async () => {
+  it('lists an http-only station with its relay URL, and there is nothing to join on LiveKit', async () => {
     const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    const res = await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    expect(res.status).toBe(200);
+    expect(
+      (await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`)).status,
+    ).toBe(200);
     const room = await liveRoomOf(station.id);
-    expect(radioFakes.ingressRequests).toEqual([
-      { roomId: room?.id ?? '', url: 'http://stream.example.org/live.mp3' },
-    ]);
+    expect(radioFakes.ingressRequests).toEqual([]);
     const listed = (await (await call(STRANGER, 'GET', '/rooms?status=live')).json()) as {
       rooms: Array<{ radio?: Record<string, unknown> }>;
     };
-    expect(listed.rooms[0]?.radio).toMatchObject({ playback: 'ingress' });
-    expect(JSON.stringify(listed)).not.toContain('stream.example.org');
-    // A listener joins it on LiveKit as for any room: the token route does not refuse.
-    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).not.toBe(400);
+    expect(listed.rooms[0]?.radio).toMatchObject({
+      playback: 'direct',
+      streamUrl: `https://api.syra.fm/api/radio-stations/${station.id}/stream`,
+    });
+    expect(JSON.stringify(listed)).not.toContain('stream.example.org/live.mp3');
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(400);
   });
 
   it('cannot be edited while it is on the air', async () => {
@@ -422,6 +429,22 @@ describe('listening without signing in', () => {
     process.env.LIVEKIT_URL = 'wss://livekit.example';
   });
 
+  /** A host's own broadcast: the kind of room anyone may listen to. */
+  async function publicBroadcast() {
+    return createRoom({
+      host: 'someone',
+      ownerType: OwnerType.PROFILE,
+      status: RoomStatus.LIVE,
+      participants: [],
+      speakers: ['someone'],
+      maxParticipants: 100,
+      tags: [],
+      speakerPermission: SpeakerPermission.INVITED,
+      title: 'Broadcast',
+      type: RoomType.BROADCAST,
+    });
+  }
+
   async function grantsOf(token: string) {
     const { TokenVerifier } = await import('livekit-server-sdk');
     const claims = await new TokenVerifier(liveKit.key, liveKit.secret).verify(token);
@@ -429,9 +452,7 @@ describe('listening without signing in', () => {
   }
 
   it('gives a public broadcast a subscribe-only token, and nothing else', async () => {
-    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
+    const room = await publicBroadcast();
 
     const res = await call(undefined, 'POST', `/rooms/${room?.id}/token`);
     expect(res.status).toBe(200);
@@ -477,9 +498,7 @@ describe('listening without signing in', () => {
   });
 
   it('limits how many anonymous tokens one address may ask for, and not a signed-in caller', async () => {
-    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
-    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
-    const room = await liveRoomOf(station.id);
+    const room = await publicBroadcast();
     const statuses: number[] = [];
     for (let i = 0; i < ANONYMOUS_TOKEN_LIMIT_PER_MINUTE + 3; i += 1) {
       statuses.push((await call(undefined, 'POST', `/rooms/${room?.id}/token`)).status);
@@ -490,5 +509,121 @@ describe('listening without signing in', () => {
     expect(statuses.slice(-3)).toEqual([429, 429, 429]);
     // A signed-in listener is not held by it.
     expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(200);
+  });
+});
+
+let relaySeed = 0;
+
+describe('the relayed stream', () => {
+  async function relayStation(
+    fields: Parameters<typeof updateRadioStation>[1] = {},
+    playback: 'relay' | 'direct' = 'relay',
+  ) {
+    const created = await insertRadioStation({
+      profileOxyUserId: `relay-${playback}-${(relaySeed += 1)}`,
+      stationName: 'Radio Relé',
+      officialSiteUrl: SITE,
+      streamUrl:
+        playback === 'relay'
+          ? 'http://stream.example.org/live.mp3'
+          : 'https://stream.example.org/live.mp3',
+      termsCheckedAt: new Date(),
+      createdByOxyUserId: ADMIN,
+    });
+    if (!created) throw new Error('no station');
+    return (await updateRadioStation(created.id, { enabled: true, ...fields })) ?? created;
+  }
+  const get = (id: string) => fetch(`${baseUrl}/api/radio-stations/${id}/stream`);
+
+  it("passes the station's bytes through unchanged, uncached, and lets go of the counter", async () => {
+    const station = await relayStation();
+    const audio = [Buffer.from('ID3-frame-1-'), Buffer.from('frame-2-'), Buffer.from('frame-3')];
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg', chunks: audio };
+    const res = await get(station.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    expect(res.headers.get('cache-control')).toContain('no-store');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(Buffer.from(await res.arrayBuffer()).equals(Buffer.concat(audio))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(relayStreamsInUse()).toBe(0);
+  });
+
+  it('keeps a stream flowing for as long as the listener listens, not just until the request is read', async () => {
+    const station = await relayStation();
+    // A slow station: a frame every 40 ms for a while.
+    const frames = Array.from({ length: 12 }, (_, i) => Buffer.from(`frame-${i}-`));
+    const slow = (async function* () {
+      for (const frame of frames) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        yield frame;
+      }
+    })();
+    const { Readable } = await import('node:stream');
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'audio/mpeg',
+      body: Readable.from(slow),
+    };
+    const res = await get(station.id);
+    expect(Buffer.from(await res.arrayBuffer()).toString()).toBe(frames.map(String).join(''));
+  });
+
+  it('stops the station the moment the listener goes away, and lets go of the counter', async () => {
+    const station = await relayStation();
+    const { Readable } = await import('node:stream');
+    let destroyed = false;
+    const endless = new Readable({
+      read() {
+        setTimeout(() => this.push(Buffer.alloc(512, 1)), 10);
+      },
+      destroy(error, callback) {
+        destroyed = true;
+        callback(error);
+      },
+    });
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg', body: endless };
+    const controller = new AbortController();
+    const res = await fetch(`${baseUrl}/api/radio-stations/${station.id}/stream`, {
+      signal: controller.signal,
+    });
+    const reader = res.body?.getReader();
+    await reader?.read();
+    expect(relayStreamsInUse()).toBe(1);
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(destroyed).toBe(true);
+    expect(relayStreamsInUse()).toBe(0);
+  });
+
+  it('answers only for a registered, enabled station whose stream is http', async () => {
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'audio/mpeg',
+      chunks: [Buffer.from('x')],
+    };
+    const direct = await relayStation({}, 'direct');
+    expect((await get(direct.id)).status).toBe(404);
+    const off = await relayStation({ enabled: false });
+    expect((await get(off.id)).status).toBe(404);
+    const disabled = await relayStation({ enabled: false, adminDisabledAt: new Date() });
+    expect((await get(disabled.id)).status).toBe(404);
+    expect((await get('not-a-station')).status).toBe(404);
+  });
+
+  it('says so when the station is not answering as audio', async () => {
+    const station = await relayStation();
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'text/html',
+      chunks: [Buffer.from('<html>')],
+    };
+    expect((await get(station.id)).status).toBe(502);
+    radioFakes.upstream = {
+      statusCode: 503,
+      contentType: 'audio/mpeg',
+      chunks: [Buffer.from('x')],
+    };
+    expect((await get(station.id)).status).toBe(502);
   });
 });

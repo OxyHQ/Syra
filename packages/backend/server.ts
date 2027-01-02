@@ -55,7 +55,7 @@ import podcastsRoutes from './src/routes/podcasts.routes';
 import episodesRoutes from './src/routes/episodes.routes';
 import entityProfileRoutes from './src/routes/entityProfile.routes';
 import roomsRoutes from './src/routes/rooms.routes';
-import radioStationsRoutes from './src/routes/radioStations.routes';
+import radioStationsRoutes, { radioStreamRouter } from './src/routes/radioStations.routes';
 import { startRadioReconciler, stopRadioReconciler } from './src/services/radioStations/radioRooms';
 import robotsRoutes from './src/routes/robots.routes';
 import housesRoutes from './src/routes/houses.routes';
@@ -381,6 +381,9 @@ authenticatedApiRouter.use('/music', musicPreferencesRoutes);
 authenticatedApiRouter.use('/artist-claims', artistClaimsRoutes);
 authenticatedApiRouter.use('/recommendations', recommendationsRoutes);
 authenticatedApiRouter.use('/recordings', recordingsRoutes);
+// A relayed radio stream is public (listeners need no account); only it, by station id.
+publicApiRouter.use('/radio-stations', radioStreamRouter);
+
 // Radio rooms: the claimed owner and the `compliance.review` admins manage them.
 authenticatedApiRouter.use('/radio-stations', radioStationsRoutes);
 authenticatedApiRouter.use('/houses', housesRoutes);

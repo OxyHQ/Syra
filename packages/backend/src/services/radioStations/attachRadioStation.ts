@@ -31,7 +31,7 @@ import {
   parseText,
   type Parsed,
 } from './radioInput';
-import { radioEnableBlocker, reconcileRadioStation, stopRadioRooms } from './radioRooms';
+import { radioEnableBlocker, reconcileRadioStation, syncRadioRoom } from './radioRooms';
 
 /** One station as an operator writes it (a JSON object in the data file, or the flags). */
 export interface StationSpec {
@@ -196,22 +196,6 @@ export async function applyAttach(
     if (!station) throw new Error('the profile got a station while this ran; run it again');
   } else {
     station = existing;
-    const broadcastChanged = plan.changes.some((change) =>
-      [
-        'stationName',
-        'streamUrl',
-        'category',
-        'language',
-        'licenceName',
-        'licenceUrl',
-        'officialSiteUrl',
-      ].includes(change),
-    );
-    // The live room is built from these fields: end it so the next one is built from the new ones.
-    if (broadcastChanged) {
-      await updateRadioStation(station.id, { enabled: false });
-      await stopRadioRooms(station.id);
-    }
     const patch: UpdateRadioStationInput = {
       stationName: spec.stationName,
       officialSiteUrl: spec.officialSiteUrl,
@@ -224,6 +208,8 @@ export async function applyAttach(
       ...(options.clearAdminDisable ? { adminDisabledAt: null } : {}),
     };
     station = (await updateRadioStation(station.id, patch)) ?? station;
+    // The room keeps its id: what it shows is updated in place.
+    await syncRadioRoom(station);
   }
 
   const enabled = await updateRadioStation(station.id, {
