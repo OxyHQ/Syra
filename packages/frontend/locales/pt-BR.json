@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Ouça música {{genre}} no Syra"
+    },
+    "label": "Gênero",
+    "playGenre": "Tocar {{genre}}",
+    "empty": {
+      "title": "Ainda não há faixas de {{genre}}",
+      "subtitle": "Não há nada para tocar neste gênero no momento."
+    },
+    "errors": {
+      "load": "Não foi possível carregar este gênero",
+      "loadMore": "Não foi possível carregar mais faixas"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

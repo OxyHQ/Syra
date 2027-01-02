@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Syra-তে {{genre}} সঙ্গীত শুনুন"
+    },
+    "label": "ঘরানা",
+    "playGenre": "{{genre}} চালান",
+    "empty": {
+      "title": "এখনও কোনো {{genre}} ট্র্যাক নেই",
+      "subtitle": "এই ঘরানায় এখন চালানোর মতো কিছু নেই।"
+    },
+    "errors": {
+      "load": "এই ঘরানা লোড করা যায়নি",
+      "loadMore": "আরও ট্র্যাক লোড করা যায়নি"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

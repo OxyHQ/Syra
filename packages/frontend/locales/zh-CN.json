@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "在 Syra 上收听{{genre}}音乐"
+    },
+    "label": "曲风",
+    "playGenre": "播放{{genre}}",
+    "empty": {
+      "title": "暂无{{genre}}曲目",
+      "subtitle": "该曲风目前没有可播放的内容。"
+    },
+    "errors": {
+      "load": "无法加载该曲风",
+      "loadMore": "无法加载更多曲目"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

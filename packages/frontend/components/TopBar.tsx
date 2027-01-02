@@ -588,11 +588,16 @@ export const TopBar: React.FC = () => {
 };
 
 /**
- * Space kept free on each side of the centred nav + search group: the right
- * section is four 40px buttons and three 12px gaps (196px) plus the bar's 16px
- * padding. The logo side gets the same so the group stays centred.
+ * Narrowest the logo column gets: the 27px mark plus its 4px padding either side.
  */
-const CENTER_SECTION_GUTTER = 228;
+const LEFT_SECTION_MIN_WIDTH = 40;
+
+/**
+ * Narrowest the right-hand column gets: download, notifications and Ask Alia at
+ * 40px each, the 48px account button and three 12px gaps. It never shrinks below
+ * this, so the centre group (which does) is what gives way.
+ */
+const RIGHT_SECTION_MIN_WIDTH = 204;
 
 const styles = StyleSheet.create({
   // `position: 'sticky'` is a react-native-web value; native uses static flow.
@@ -603,6 +608,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    // Keeps the centre group's search field off the action buttons when the
+    // columns are squeezed.
+    gap: 16,
     paddingHorizontal: 16,
     backgroundColor: 'transparent',
     ...Platform.select({
@@ -617,10 +625,17 @@ const styles = StyleSheet.create({
     gap: 10,
     justifyContent: 'space-between',
   },
+  // The bar is three in-flow columns. The logo and action columns share the
+  // spare width equally (`flexBasis: 0` + `flexGrow: 1`) so the centre group sits
+  // in the middle of the bar on wide screens, and each keeps its content width
+  // as a floor, so on narrow ones the centre group is the only thing that shrinks.
   leftSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: 0,
+    minWidth: LEFT_SECTION_MIN_WIDTH,
     zIndex: 1,
   },
   logoContainer: {
@@ -637,20 +652,16 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 0,
   },
-  // Centred over the whole bar, so it is kept clear of the logo and the
-  // four-button right section by padding on BOTH sides (keeping it centred on
-  // wide screens). Without it the 400px minimum search field ran under the
-  // account buttons at tablet widths.
+  // Nav buttons + search. In flow between the two side columns, so it can only
+  // ever take the width they leave: it used to be an absolute overlay spanning
+  // the bar, and its search field ran under the action buttons at tablet widths.
   centerSection: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    paddingHorizontal: CENTER_SECTION_GUTTER,
+    flexShrink: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     zIndex: 2,
-    pointerEvents: 'box-none',
   },
   centerGroup: {
     flexDirection: 'row',
@@ -666,15 +677,15 @@ const styles = StyleSheet.create({
   activeButton: {
     borderRadius: 20,
   },
-  // 500 wide when there is room; it gives way (to 96) before it would cover
-  // the buttons beside it.
+  // 500 wide when there is room; it gives way (to 160, enough for the icons and
+  // a few characters) as the side columns take their share.
   searchShell: {
     position: 'relative',
     // An explicit width, not a flex-basis: the field's content is absolutely
     // positioned, so the shell has no intrinsic width of its own to basis from.
     width: 500,
     flexShrink: 1,
-    minWidth: 96,
+    minWidth: 160,
     maxWidth: 500,
     height: 48,
     zIndex: 5,
@@ -828,7 +839,12 @@ const styles = StyleSheet.create({
   rightSection: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: 12,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: 0,
+    minWidth: RIGHT_SECTION_MIN_WIDTH,
     zIndex: 1,
   },
   iconButton: {

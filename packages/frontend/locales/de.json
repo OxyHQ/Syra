@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Höre {{genre}}-Musik auf Syra"
+    },
+    "label": "Genre",
+    "playGenre": "{{genre}} abspielen",
+    "empty": {
+      "title": "Noch keine {{genre}}-Titel",
+      "subtitle": "In diesem Genre gibt es gerade nichts zum Abspielen."
+    },
+    "errors": {
+      "load": "Dieses Genre konnte nicht geladen werden",
+      "loadMore": "Weitere Titel konnten nicht geladen werden"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

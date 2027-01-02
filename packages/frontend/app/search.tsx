@@ -243,7 +243,7 @@ const SearchScreen: React.FC = () => {
 
   const handleGenreClick = useCallback(
     (genreName: string) => {
-      router.replace({ pathname: '/search', params: { q: genreName } });
+      router.push({ pathname: '/genre/[name]', params: { name: genreName } });
     },
     [router],
   );

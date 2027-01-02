@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Escolta música de {{genre}} a Syra"
+    },
+    "label": "Gènere",
+    "playGenre": "Reprodueix {{genre}}",
+    "empty": {
+      "title": "Encara no hi ha cançons de {{genre}}",
+      "subtitle": "Ara mateix no hi ha res per reproduir en aquest gènere."
+    },
+    "errors": {
+      "load": "No s'ha pogut carregar aquest gènere",
+      "loadMore": "No s'han pogut carregar més cançons"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"

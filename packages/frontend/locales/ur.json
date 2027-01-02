@@ -638,6 +638,22 @@
     },
     "all": "Browse all"
   },
+  "genre": {
+    "seo": {
+      "title": "{{genre}} - Syra",
+      "description": "Syra پر {{genre}} موسیقی سنیں"
+    },
+    "label": "صنف",
+    "playGenre": "{{genre}} چلائیں",
+    "empty": {
+      "title": "ابھی کوئی {{genre}} ٹریک نہیں ہے",
+      "subtitle": "اس صنف میں اس وقت چلانے کے لیے کچھ دستیاب نہیں ہے۔"
+    },
+    "errors": {
+      "load": "یہ صنف لوڈ نہیں ہو سکی",
+      "loadMore": "مزید ٹریک لوڈ نہیں ہو سکے"
+    }
+  },
   "trackActions": {
     "addToPlaylist": "Add to playlist",
     "removeFromPlaylist": "Remove from this playlist"
