@@ -30,6 +30,8 @@ export const radioFakes = {
     contentType: string;
     /** What the station sends; a relayed stream passes these bytes through. */
     chunks?: Buffer[];
+    /** Or a stream the test controls (slow, endless). */
+    body?: Readable;
   },
   counter: 0,
   on() {
@@ -70,10 +72,11 @@ mock.module('../utils/safeUpstreamFetch', () => ({
   ...realUpstream,
   fetchUpstreamFollowingRedirects: async (...args: Parameters<typeof realFetch>) => {
     if (!active) return realFetch(...args);
-    const { statusCode, contentType, chunks } = radioFakes.upstream;
+    const { statusCode, contentType, chunks, body } = radioFakes.upstream;
     const headers = { 'content-type': contentType };
-    const response = chunks
-      ? Object.assign(Readable.from(chunks), { statusCode, headers })
+    const source = body ?? (chunks ? Readable.from(chunks) : undefined);
+    const response = source
+      ? Object.assign(source, { statusCode, headers })
       : { statusCode, headers, destroy: () => {} };
     return { response, finalUrl: String(args[0]) } as Awaited<ReturnType<typeof realFetch>>;
   },

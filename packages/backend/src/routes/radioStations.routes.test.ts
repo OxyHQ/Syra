@@ -549,6 +549,53 @@ describe('the relayed stream', () => {
     expect(relayStreamsInUse()).toBe(0);
   });
 
+  it('keeps a stream flowing for as long as the listener listens, not just until the request is read', async () => {
+    const station = await relayStation();
+    // A slow station: a frame every 40 ms for a while.
+    const frames = Array.from({ length: 12 }, (_, i) => Buffer.from(`frame-${i}-`));
+    const slow = (async function* () {
+      for (const frame of frames) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        yield frame;
+      }
+    })();
+    const { Readable } = await import('node:stream');
+    radioFakes.upstream = {
+      statusCode: 200,
+      contentType: 'audio/mpeg',
+      body: Readable.from(slow),
+    };
+    const res = await get(station.id);
+    expect(Buffer.from(await res.arrayBuffer()).toString()).toBe(frames.map(String).join(''));
+  });
+
+  it('stops the station the moment the listener goes away, and lets go of the counter', async () => {
+    const station = await relayStation();
+    const { Readable } = await import('node:stream');
+    let destroyed = false;
+    const endless = new Readable({
+      read() {
+        setTimeout(() => this.push(Buffer.alloc(512, 1)), 10);
+      },
+      destroy(error, callback) {
+        destroyed = true;
+        callback(error);
+      },
+    });
+    radioFakes.upstream = { statusCode: 200, contentType: 'audio/mpeg', body: endless };
+    const controller = new AbortController();
+    const res = await fetch(`${baseUrl}/api/radio-stations/${station.id}/stream`, {
+      signal: controller.signal,
+    });
+    const reader = res.body?.getReader();
+    await reader?.read();
+    expect(relayStreamsInUse()).toBe(1);
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(destroyed).toBe(true);
+    expect(relayStreamsInUse()).toBe(0);
+  });
+
   it('answers only for a registered, enabled station whose stream is http', async () => {
     radioFakes.upstream = {
       statusCode: 200,

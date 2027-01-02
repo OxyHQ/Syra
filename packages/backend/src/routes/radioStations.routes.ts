@@ -99,13 +99,30 @@ radioStreamRouter.get('/:id/stream', async (req: Request, res: Response) => {
       return res.status(503).json({ message: 'Too many listeners right now' });
     }
 
+    // The listener going away ends the relay, whenever it happens: while the station is
+    // still being reached, or mid-stream. It is the RESPONSE closing that says so
+    // (`req` closes as soon as the request has been read, which would cut a stream that
+    // is playing).
     const controller = new AbortController();
+    let listenerGone = false;
+    let upstreamBody: { destroy(): void } | undefined;
+    res.on('close', () => {
+      listenerGone = true;
+      controller.abort();
+      upstreamBody?.destroy();
+    });
+
     const { response: upstream } = await fetchUpstreamFollowingRedirects(
       station.streamUrl,
       {},
       controller.signal,
       'stream',
     );
+    upstreamBody = upstream;
+    if (listenerGone) {
+      upstream.destroy();
+      return;
+    }
     if (upstream.statusCode !== 200 || !isAudioContentType(upstream.headers['content-type'])) {
       upstream.destroy();
       return res.status(502).json({ message: 'The station is not answering as audio' });
@@ -116,18 +133,10 @@ radioStreamRouter.get('/:id/stream', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-transform');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     activeRelays += 1;
-    const release = () => {
+    pipeline(upstream, res, () => {
       activeRelays -= 1;
       controller.abort();
-    };
-    let released = false;
-    pipeline(upstream, res, () => {
-      if (!released) {
-        released = true;
-        release();
-      }
     });
-    req.on('close', () => upstream.destroy());
   } catch (error) {
     logger.warn('Radio relay failed', { stationId: id, error: describeErrorSafely(error) });
     if (!res.headersSent) res.status(502).json({ message: 'The station could not be reached' });
