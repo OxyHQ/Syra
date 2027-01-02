@@ -88,6 +88,8 @@ export const ZRoom = withUnderscoreIdFallback(
           id: z.string(),
           stationName: z.string(),
           officialSiteUrl: z.string(),
+          playback: z.enum(['direct', 'ingress']).nullish(),
+          streamUrl: z.string().nullish(),
           licence: z.object({ name: z.string(), url: z.string() }).nullish(),
         })
         .passthrough()

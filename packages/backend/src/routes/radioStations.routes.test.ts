@@ -413,3 +413,88 @@ describe('the ways down', () => {
     expect(await liveRoomOf(station.id)).toBeUndefined();
   });
 });
+
+describe('listening without signing in', () => {
+  const liveKit = { key: 'test-key', secret: 'test-secret-test-secret-test-secret-1234' };
+  beforeEach(() => {
+    process.env.LIVEKIT_API_KEY = liveKit.key;
+    process.env.LIVEKIT_API_SECRET = liveKit.secret;
+    process.env.LIVEKIT_URL = 'wss://livekit.example';
+  });
+
+  async function grantsOf(token: string) {
+    const { TokenVerifier } = await import('livekit-server-sdk');
+    const claims = await new TokenVerifier(liveKit.key, liveKit.secret).verify(token);
+    return { video: claims.video, identity: claims.sub };
+  }
+
+  it('gives a public broadcast a subscribe-only token, and nothing else', async () => {
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+
+    const res = await call(undefined, 'POST', `/rooms/${room?.id}/token`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { token: string; url: string; anonymous: boolean };
+    expect(body).toMatchObject({ anonymous: true, url: 'wss://livekit.example' });
+    const { video, identity } = await grantsOf(body.token);
+    expect(identity).toMatch(/^anon_/);
+    expect(video).toMatchObject({
+      roomJoin: true,
+      room: `room_${room?.id}`,
+      canSubscribe: true,
+      canPublish: false,
+      canPublishData: false,
+      canUpdateOwnMetadata: false,
+      roomAdmin: false,
+    });
+    expect(video?.canPublishSources ?? []).toEqual([]);
+    // Each listener is its own nobody.
+    const again = (await (await call(undefined, 'POST', `/rooms/${room?.id}/token`)).json()) as {
+      token: string;
+    };
+    expect((await grantsOf(again.token)).identity).not.toBe(identity);
+  });
+
+  it('keeps every other room for signed-in people', async () => {
+    const { createRoom } = await import('../db/rooms/rooms');
+    const { OwnerType, RoomStatus, RoomType, SpeakerPermission } = await import(
+      '../db/rooms/types'
+    );
+    const base = {
+      host: 'someone',
+      ownerType: OwnerType.PROFILE,
+      status: RoomStatus.LIVE,
+      participants: [],
+      speakers: ['someone'],
+      maxParticipants: 100,
+      tags: [],
+      speakerPermission: SpeakerPermission.INVITED,
+    };
+    const talk = await createRoom({ ...base, title: 'Talk', type: RoomType.TALK });
+    const archived = await createRoom({ ...base, title: 'B', type: RoomType.BROADCAST });
+    const { setRoomArchived } = await import('../db/rooms/rooms');
+    await setRoomArchived(archived.id, true);
+
+    expect((await call(undefined, 'POST', `/rooms/${talk.id}/token`)).status).toBe(401);
+    expect((await call(undefined, 'POST', `/rooms/${archived.id}/token`)).status).toBe(401);
+    expect((await call(undefined, 'POST', '/rooms/not-a-room/token')).status).toBe(404);
+  });
+
+  it('limits how many anonymous tokens one address may ask for, and not a signed-in caller', async () => {
+    const { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } = await import('./rooms.routes');
+    const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
+    await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
+    const room = await liveRoomOf(station.id);
+    const statuses: number[] = [];
+    for (let i = 0; i < ANONYMOUS_TOKEN_LIMIT_PER_MINUTE + 3; i += 1) {
+      statuses.push((await call(undefined, 'POST', `/rooms/${room?.id}/token`)).status);
+    }
+    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(
+      ANONYMOUS_TOKEN_LIMIT_PER_MINUTE,
+    );
+    expect(statuses.slice(-3)).toEqual([429, 429, 429]);
+    // A signed-in listener is not held by it.
+    expect((await call(STRANGER, 'POST', `/rooms/${room?.id}/token`)).status).toBe(200);
+  });
+});

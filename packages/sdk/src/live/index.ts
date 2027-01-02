@@ -82,6 +82,7 @@ export { useActiveSpeakers } from './hooks/useActiveSpeakers';
 export { ROOM_CATEGORIES } from './validation';
 export { RoomCard } from './components/RoomCard';
 export { RadioNotice } from './components/RadioNotice';
+export { LevelBars } from './components/LevelBars';
 export { LiveRoomSheet } from './components/LiveRoomSheet';
 export { MiniRoomBar, MINI_BAR_HEIGHT } from './components/MiniRoomBar';
 export { StreamConfigModal } from './components/StreamConfigModal';

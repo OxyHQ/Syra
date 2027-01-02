@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.29.0
+
+- **Listening without an account.** A public broadcast can be joined by someone who is
+  not signed in: `useRoomConnection` reports `anonymous` (no socket, nothing to join),
+  `useRoomAudio` asks the token route, which answers a subscribe-only LiveKit token, and
+  `LiveRoomSheet` hides the participant count it cannot know.
+- **`LevelBars`**: a level indicator in the room panel whose bars move only while audio
+  is arriving (LiveKit connected and a speaker or station above the speaking threshold).
+- `RoomRadio` carries `playback` (`direct` | `ingress`) and `streamUrl` (direct only).
+
 ## 0.28.0
 
 - Rooms carry a `category` and a `language`. `CreateRoomSheet` has a picker for each

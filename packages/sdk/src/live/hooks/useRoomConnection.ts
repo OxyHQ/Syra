@@ -26,6 +26,8 @@ interface UseRoomConnectionReturn {
   denySpeaker: (userId: string) => void;
   removeSpeaker: (userId: string) => void;
   isRoomEnded: boolean;
+  /** Not signed in: a listener of a public broadcast, with no socket and no account. */
+  anonymous: boolean;
 }
 
 export function useRoomConnection({
@@ -49,8 +51,18 @@ export function useRoomConnection({
   const hasJoined = useRef(false);
   const [contextRevision, setContextRevision] = useState(0);
 
+  // Someone who is not signed in can still LISTEN to a public broadcast: the token
+  // route gives them a subscribe-only LiveKit token, and there is no socket to join.
+  const anonymous = isReady && !isAuthenticated;
+
   const myParticipant = participants.find((p) => p.userId === userId);
   const myRole = myParticipant?.role ?? null;
+
+  useEffect(() => {
+    if (!enabled || !anonymous) return;
+    setIsConnected(true);
+    return () => setIsConnected(false);
+  }, [enabled, anonymous]);
 
   useEffect(() => {
     // Reacquire after the shared session invalidates this generation.
@@ -159,7 +171,7 @@ export function useRoomConnection({
   }, [enabled, roomId, userId, roomSocketService, contextRevision]);
 
   const join = useCallback(() => {
-    if (hasJoined.current) return;
+    if (hasJoined.current || anonymous) return;
     const epoch = oxyServices.http.getSessionEpoch();
     roomSocketService.joinRoom(roomId, (res) => {
       if (oxyServices.http.getSessionEpoch() !== epoch) return;
@@ -176,7 +188,7 @@ export function useRoomConnection({
         }
       }
     });
-  }, [roomId, roomSocketService, introSound, oxyServices]);
+  }, [roomId, roomSocketService, introSound, oxyServices, anonymous]);
 
   const leave = useCallback(() => {
     roomSocketService.leaveRoom(roomId);
@@ -244,5 +256,6 @@ export function useRoomConnection({
     denySpeaker,
     removeSpeaker,
     isRoomEnded,
+    anonymous,
   };
 }
