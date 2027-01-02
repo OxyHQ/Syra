@@ -404,17 +404,22 @@ export const LibrarySidebarExpanded: React.FC<LibrarySidebarExpandedProps> = ({
         })}
       </View>
 
-      <View style={styles.row4}>
+      <View style={styles.searchRow}>
         {/* Bloom's Search rather than a hand-rolled box: it carries the pill
             field, the magnifying glass and the clear button, and it tracks the
-            design system when that changes. `label` doubles as the placeholder,
-            and clearing is a real control instead of the user deleting
-            character by character. */}
-        <View style={styles.row5}>
+            design system when that changes. The field owns the whole row: it
+            used to share one with the sort toggle and was left ~67px at 768
+            (the sidebar is 224px there), too narrow for any placeholder.
+            `label` is the accessible name and stays the full phrase; the
+            visible `placeholder` is a short one that fits the narrowest
+            sidebar in every locale. Clearing is a real control instead of the
+            user deleting character by character. */}
+        <View style={styles.searchField}>
           <Search
             value={searchQuery}
             onChangeText={onSearchChange}
-            label={t('sidebar.searchPlaceholder')}
+            label={t('sidebar.searchLabel')}
+            placeholder={t('sidebar.searchPlaceholder')}
             onClearText={() => onSearchChange('')}
           />
         </View>
@@ -427,12 +432,12 @@ export const LibrarySidebarExpanded: React.FC<LibrarySidebarExpandedProps> = ({
           onPress={() => onSortOrderChange(sortOrder === 'type' ? 'alphabetical' : 'type')}
           accessibilityRole="button"
           accessibilityLabel={
-            sortOrder === 'alphabetical'
-              ? 'Sorted A to Z. Activate to group by type.'
-              : 'Grouped by type. Activate to sort A to Z.'
+            sortOrder === 'alphabetical' ? t('sidebar.sortedAZ') : t('sidebar.groupedByType')
           }
         >
-          <Text style={themed.mutedText}>{sortOrder === 'alphabetical' ? 'A–Z' : 'By type'}</Text>
+          <Text style={themed.mutedText}>
+            {sortOrder === 'alphabetical' ? 'A–Z' : t('sidebar.byType')}
+          </Text>
           <Ionicons
             name={sortOrder === 'alphabetical' ? 'text' : 'list'}
             size={18}
@@ -543,6 +548,7 @@ const styles = StyleSheet.create({
   },
   filterLabel: { fontSize: 13, fontWeight: 700 },
   sortButton: {
+    alignSelf: 'flex-end',
     height: 34,
     flexDirection: 'row',
     alignItems: 'center',
@@ -603,24 +609,16 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
   },
-  row4: {
+  // Search owns a full row and the sort toggle sits under it, end-aligned:
+  // side by side they split a 200px content box (224px sidebar minus padding).
+  searchRow: {
     marginBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     paddingHorizontal: 12,
+    gap: 6,
   },
-  row5: {
-    height: 34,
+  searchField: {
+    alignSelf: 'stretch',
     minWidth: 0,
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: '0%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: 6,
-    paddingHorizontal: 10,
   },
   centered: {
     flexGrow: 1,
