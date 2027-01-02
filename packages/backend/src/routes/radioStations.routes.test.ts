@@ -27,13 +27,13 @@ import type { OxyAuthRequest as AuthRequest } from '@oxy.so/core/server';
 import { radioFakes } from '../test/radioFakes';
 import { clearDb, connectDb, disconnectDb } from '../test/postgres';
 import { stubComplianceReviewers } from '../test/complianceReview';
-import { findRoomById } from '../db/rooms/rooms';
+import { createRoom, findRoomById, setRoomArchived } from '../db/rooms/rooms';
 import { findLiveRoomIdsForStation, findRadioStationById } from '../db/rooms/radio';
-import { RoomStatus } from '../db/rooms/types';
+import { OwnerType, RoomStatus, RoomType, SpeakerPermission } from '../db/rooms/types';
 import { oxy } from '../oxyClient';
 import { closeIO, initializeIO } from '../utils/socket';
 import radioStationsRoutes from './radioStations.routes';
-import roomsRoutes from './rooms.routes';
+import roomsRoutes, { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } from './rooms.routes';
 
 const fakeIO = {
   emit: () => true,
@@ -457,10 +457,6 @@ describe('listening without signing in', () => {
   });
 
   it('keeps every other room for signed-in people', async () => {
-    const { createRoom } = await import('../db/rooms/rooms');
-    const { OwnerType, RoomStatus, RoomType, SpeakerPermission } = await import(
-      '../db/rooms/types'
-    );
     const base = {
       host: 'someone',
       ownerType: OwnerType.PROFILE,
@@ -473,7 +469,6 @@ describe('listening without signing in', () => {
     };
     const talk = await createRoom({ ...base, title: 'Talk', type: RoomType.TALK });
     const archived = await createRoom({ ...base, title: 'B', type: RoomType.BROADCAST });
-    const { setRoomArchived } = await import('../db/rooms/rooms');
     await setRoomArchived(archived.id, true);
 
     expect((await call(undefined, 'POST', `/rooms/${talk.id}/token`)).status).toBe(401);
@@ -482,7 +477,6 @@ describe('listening without signing in', () => {
   });
 
   it('limits how many anonymous tokens one address may ask for, and not a signed-in caller', async () => {
-    const { ANONYMOUS_TOKEN_LIMIT_PER_MINUTE } = await import('./rooms.routes');
     const station = await attach({ streamUrl: 'http://stream.example.org/live.mp3' });
     await call(ADMIN, 'POST', `/radio-stations/admin/stations/${station.id}/enable`);
     const room = await liveRoomOf(station.id);
